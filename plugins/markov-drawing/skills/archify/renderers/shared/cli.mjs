@@ -244,6 +244,7 @@ export function writeDiagram({ outPath, template, diagramType, meta, svg, cards,
     feedbackLinks: meta.feedback_links !== false,
     sourceEvidence,
     explanations: diagram ? collectExplanations(diagramType, diagram) : null,
+    processes: diagram ? collectProcesses(diagramType, diagram) : null,
     payloads: diagram ? collectPayloads(diagramType, diagram) : null,
   });
   publishOutputAtomically(outPath, html);
@@ -337,6 +338,11 @@ export function collectExplanations(diagramType, diagram) {
     explanations[node.id] = node.explanation.trim();
   });
   return Object.keys(explanations).length ? explanations : null;
+}
+
+function collectProcesses(diagramType, diagram) {
+  const nodes = diagram[SEMANTIC_COLLECTIONS[diagramType]] || [];
+  return Object.fromEntries(nodes.filter(node => node.process).map(node => [node.id, node.process]));
 }
 
 const RELATIONSHIP_COLLECTIONS = {

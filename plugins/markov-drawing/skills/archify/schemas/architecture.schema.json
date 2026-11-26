@@ -107,6 +107,7 @@
           "type": { "$ref": "common.schema.json#/$defs/componentType" },
           "label": { "type": "string", "minLength": 1 },
           "explanation": { "type": "string", "minLength": 1, "maxLength": 1200 },
+          "process": { "$ref": "common.schema.json#/$defs/nodeProcess" },
           "change": { "$ref": "common.schema.json#/$defs/changeStatus" },
           "emphasis": { "$ref": "common.schema.json#/$defs/emphasis" },
           "sublabel": { "type": "string" },

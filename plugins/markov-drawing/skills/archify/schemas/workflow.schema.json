@@ -303,6 +303,7 @@
             "minLength": 1
           },
           "explanation": { "type": "string", "minLength": 1, "maxLength": 1200 },
+          "process": { "$ref": "common.schema.json#/$defs/nodeProcess" },
           "sublabel": {
             "type": "string"
           },

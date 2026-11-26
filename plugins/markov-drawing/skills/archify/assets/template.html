@@ -1776,6 +1776,43 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       font-size: 0.6875rem;
     }
     .focus-chip[hidden] { display: none; }
+    .focus-chip[data-has-process]:not([data-explaining]) {
+      max-height: min(70vh, calc(100% - 1rem));
+      overflow-y: auto;
+      overscroll-behavior: contain;
+      scrollbar-width: thin;
+    }
+    @media (min-width: 721px) {
+      .focus-chip[data-has-process] { width: min(30rem, calc(100% - 13rem)); }
+    }
+    @media (max-width: 720px) and (max-height: 480px) {
+      .focus-chip[data-has-process]:not([data-explaining]) {
+        max-height: calc(100vh - var(--passport-viewport-top, 8px) - 8px);
+      }
+    }
+    .semantic-passport-process {
+      margin: 0.6rem 0;
+      color: var(--text);
+      font-size: 0.8rem;
+      line-height: 1.55;
+      overflow-wrap: anywhere;
+    }
+    .semantic-passport-process dt {
+      margin-top: 0.5rem;
+      color: var(--frontend-stroke);
+      font-weight: 650;
+    }
+    .semantic-passport-process dd,
+    .semantic-passport-process dl { margin: 0; }
+    .semantic-passport-process ul,
+    .semantic-passport-process ol { margin: 0; padding-inline-start: 1.5rem; }
+    .semantic-passport-process li + li { margin-top: 0.16rem; }
+    .semantic-passport-process dd > code { white-space: pre-wrap; }
+    .semantic-passport-process dl {
+      padding-inline-start: 0.65rem;
+      border-inline-start: 2px solid var(--toolbar-border);
+    }
+    .semantic-passport-process dl dt { color: var(--text-muted); font-size: 0.72rem; }
     /* Markov drawing shows the start of the authored explanation in the card. */
     .semantic-passport-preview:not([hidden]) {
       display: -webkit-box;
@@ -6236,6 +6273,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
     </div>
 
     <!-- ARCHIFY:EXPLANATIONS_DATA -->
+    <!-- ARCHIFY:PROCESS_DATA -->
     <!-- ARCHIFY:PAYLOADS_DATA -->
     <!-- ARCHIFY:SOURCE_EVIDENCE_DATA -->
     <!-- ARCHIFY:I18N_DATA -->
@@ -6455,6 +6493,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
             <strong class="relationship-lens-title" id="relationship-lens-title"><span id="focus-label"></span></strong>
             <span class="semantic-passport-detail" id="focus-detail" hidden></span>
             <span class="semantic-passport-preview" id="focus-explanation-preview" hidden></span>
+            <dl class="semantic-passport-process" id="focus-process" hidden></dl>
             <div class="semantic-passport-meta" id="focus-passport-meta" aria-label="{{i18n:viewer.passport.metadata}}">
               <span id="focus-kind" data-passport="kind"></span>
               <span id="focus-context" data-passport="context" hidden></span>
@@ -9685,6 +9724,15 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       var copyBtn = document.getElementById('btn-focus-copy');
       var locateBtn = document.getElementById('btn-focus-locate');
       var explanationPreview = document.getElementById('focus-explanation-preview');
+      var processSection = document.getElementById('focus-process');
+      var processByNode = (function () {
+        var element = document.getElementById('archify-process-data');
+        if (!element) return null;
+        try {
+          var records = JSON.parse(element.textContent);
+          return records && typeof records === 'object' && !Array.isArray(records) ? records : null;
+        } catch (_) { return null; }
+      })();
       var explainBtn = document.getElementById('btn-focus-explain');
       var explanationFace = document.getElementById('focus-explanation');
       var explanationTitle = document.getElementById('focus-explanation-title');
@@ -10007,6 +10055,51 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         element.textContent = normalized;
         element.hidden = !normalized;
       }
+      function addProcessField(list, key, content) {
+        var term = document.createElement('dt');
+        term.textContent = viewerText('viewer.passport.process.' + key);
+        var value = document.createElement('dd');
+        value.appendChild(content);
+        list.appendChild(term);
+        list.appendChild(value);
+      }
+      function hasProcessText(value) {
+        return typeof value === 'string' && value.trim().length > 0;
+      }
+      function renderProcess(id) {
+        processSection.replaceChildren();
+        var record = processByNode && id && Object.prototype.hasOwnProperty.call(processByNode, id) && processByNode[id];
+        if (record && typeof record === 'object' && !Array.isArray(record)) {
+          if (hasProcessText(record.signature)) {
+            var signature = document.createElement('code');
+            signature.textContent = record.signature;
+            addProcessField(processSection, 'signature', signature);
+          }
+          ['inputs', 'steps', 'branches', 'outputs'].forEach(function (key) {
+            if (!Array.isArray(record[key])) return;
+            var list = document.createElement(key === 'steps' ? 'ol' : 'ul');
+            record[key].filter(hasProcessText).forEach(function (item) {
+              var entry = document.createElement('li');
+              entry.textContent = item;
+              list.appendChild(entry);
+            });
+            if (list.childElementCount) addProcessField(processSection, key, list);
+          });
+          if (record.observation && typeof record.observation === 'object' && !Array.isArray(record.observation)) {
+            var observation = document.createElement('dl');
+            ['run', 'result', 'source'].forEach(function (key) {
+              var value = record.observation[key];
+              if (hasProcessText(value)) addProcessField(observation, key, document.createTextNode(value));
+            });
+            if (observation.childElementCount) addProcessField(processSection, 'observation', observation);
+          }
+        }
+        processSection.hidden = !processSection.childElementCount;
+        chip.toggleAttribute('data-has-process', !processSection.hidden);
+        if (processSection.hidden) chip.removeAttribute('tabindex');
+        else chip.tabIndex = 0;
+        chip.scrollTop = 0;
+      }
       function renderSourceEvidence(id) {
         evidenceLinks.textContent = '';
         repositoryLink.removeAttribute('href');
@@ -10273,6 +10366,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       function renderPassport(id, node) {
         closeExplanation({ restoreFocus: false });
         clearPayload();
+        renderProcess(id);
         var explanation = explanationFor(id);
         setPassportValue(explanationPreview, explanation);
         locateBtn.hidden = false;
@@ -10320,7 +10414,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         var query = params.toString();
         return filename + (query ? '?' + query : '') + hash;
       }
-      function hrefWithFrom(targetHref, originId) {
+      function hrefWithFrom(targetHref, originId, viewport) {
         var next = withReaderContext(targetHref);
         if (!next) return null;
         var from = currentPageHref(originId);
@@ -10332,6 +10426,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         var filename = queryIndex >= 0 ? target.slice(0, queryIndex) : target;
         var params = new URLSearchParams(queryIndex >= 0 ? target.slice(queryIndex + 1) : '');
         params.set('from', from);
+        if (viewport) params.set('archifyOriginView', viewport);
         return filename + '?' + params.toString() + hash;
       }
       function resolveParentHref() {
@@ -10344,15 +10439,29 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         return null;
       }
       function navigateToRelativeHtml(href, originId) {
-        var next = hrefWithFrom(href, originId);
+        var viewport = Archify.view.captureViewport();
+        var next = hrefWithFrom(href, originId, viewport);
         if (!next) return false;
+        // The native Back entry survives a cold reload, including file://.
+        try {
+          history.replaceState(Object.assign({}, history.state, {
+            archifyReturn: { nodeId: originId, viewport: viewport }
+          }), '');
+        } catch (_) {}
         location.assign(next);
         return true;
       }
       function navigateToParent() {
         var parent = resolveParentHref();
         if (!parent) return false;
-        location.assign(withReaderContext(parent));
+        var target = withReaderContext(parent);
+        var params = new URLSearchParams(location.search);
+        var viewport = params.get('archifyOriginView');
+        if (params.get('from') === parent && Archify.view.validViewport(viewport)) {
+          // A fragment can be removed with replaceState on local files too.
+          target += (target.includes('#') ? '&' : '#') + 'archifyView=' + encodeURIComponent(viewport);
+        }
+        location.assign(target);
         return true;
       }
       function syncParentBackControls() {
@@ -10367,13 +10476,25 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
        * 渲染时 <a href> 是裸文件名；打开页后再补 ?from=，子图无 parentHref 也能回。
        * 只改 data-archify-drilldown，不动 Passport / 证据链接。
        */
+      function bindDrilldownHref(anchor, href, nodeId) {
+        function update(event) {
+          var viewport = event && Archify.view && Archify.view.captureViewport();
+          var next = hrefWithFrom(href, nodeId, viewport);
+          if (next) anchor.setAttribute('href', next);
+        }
+        update();
+        // Native link actions (middle-click, context menu, keyboard modifiers)
+        // can open a separate tab that has no access to the parent's history.
+        ['auxclick', 'contextmenu', 'click'].forEach(function (type) {
+          anchor.addEventListener(type, update);
+        });
+      }
       function rewriteDrilldownAnchors() {
         Array.prototype.forEach.call(svg.querySelectorAll('a[data-archify-drilldown]'), function (anchor) {
           var authored = anchor.getAttribute('href');
           anchor.setAttribute('data-archify-authored-href', authored);
           var node = anchor.querySelector('[data-node-id]');
-          var next = hrefWithFrom(authored, node && node.getAttribute('data-node-id'));
-          if (next) anchor.setAttribute('href', next);
+          bindDrilldownHref(anchor, authored, node && node.getAttribute('data-node-id'));
         });
       }
       function parseNodeDrilldowns(node) {
@@ -10417,7 +10538,11 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         targets.forEach(function (target, index) {
           var link = document.createElement('a');
           link.className = 'semantic-passport-drilldown';
-          link.href = hrefWithFrom(target.href, node.getAttribute('data-node-id')) || target.href;
+          bindDrilldownHref(link, target.href, node.getAttribute('data-node-id'));
+          link.addEventListener('click', function (event) {
+            if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+            if (navigateToRelativeHtml(target.href, node.getAttribute('data-node-id'))) event.preventDefault();
+          });
           link.setAttribute('data-drilldown-index', String(index));
           link.setAttribute('aria-label', viewerText('viewer.passport.drilldowns.open', { label: target.label }));
           var title = document.createElement('span');
@@ -11214,7 +11339,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         if (compactPassportViewport()) compactPassportHeight();
         else {
           chip.style.removeProperty('--passport-viewport-top');
-          chip.scrollTop = 0;
+          if (processSection.hidden) chip.scrollTop = 0;
         }
         var node = svg.querySelector('[data-node-id="' + activeIds[0] + '"]');
         if (!node) return;
@@ -11334,6 +11459,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
         if (explainBtn) explainBtn.hidden = true;
         locateBtn.hidden = true;
         setPassportValue(explanationPreview, null);
+        renderProcess(null);
         chip.hidden = true;
         label.textContent = '';
         detail.textContent = '';
@@ -13512,9 +13638,73 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
       window.addEventListener('hashchange', function () { requestAnimationFrame(syncSemantic); });
       apply();
       pinControls();
-      requestAnimationFrame(syncSemantic);
+      // Carry only diagram coordinates and the camera mode between siblings.
+      // No shared storage is required between independently opened local files.
+      function captureViewport() {
+        var rendered = sampleRenderedState();
+        var camera = cameraSettled(rendered) ? state : rendered;
+        return [camera.scale, camera.x, camera.y, window.scrollX, window.scrollY,
+          container.scrollLeft, container.scrollTop, camera.mode].join('~');
+      }
+      function parseViewport(value) {
+        if (typeof value !== 'string' || value.length > 192) return null;
+        var parts = value.split('~');
+        var mode = parts.pop();
+        if (parts.length !== 7 || !['overview', 'manual', 'semantic'].includes(mode) ||
+            parts.some(function (part) { return !part || !Number.isFinite(Number(part)); })) return null;
+        var n = parts.map(Number);
+        if (n[0] < minimumZoom || n[0] > maximumZoom) return null;
+        return { camera: { scale: n[0], x: n[1], y: n[2], mode: mode },
+          pageX: n[3], pageY: n[4], scrollLeft: n[5], scrollTop: n[6] };
+      }
+      function restoreViewport(saved) {
+        stopCameraMotion('return', false);
+        state = saved.camera;
+        container.classList.add('is-camera-transaction');
+        autoScrollUntil = Date.now() + 100;
+        container.scrollLeft = saved.scrollLeft;
+        apply();
+        container.scrollTo({ left: saved.scrollLeft, top: saved.scrollTop, behavior: 'instant' });
+        window.scrollTo({ left: saved.pageX, top: saved.pageY, behavior: 'instant' });
+        container.classList.remove('is-camera-transaction');
+        Archify.focus.reposition();
+      }
+      function restoreReturn() {
+        var fragment = new URLSearchParams(location.hash.slice(1));
+        var nativeReturn = history.state && history.state.archifyReturn;
+        var saved = parseViewport(fragment.get('archifyView')) || parseViewport(nativeReturn && nativeReturn.viewport);
+        if (!saved) return false;
+        if (nativeReturn && nativeReturn.nodeId && Archify.focus.active() !== nativeReturn.nodeId) {
+          Archify.focus.set(nativeReturn.nodeId, { toggle: false, updateUrl: false });
+        }
+        var entryState = Object.assign({}, history.state);
+        delete entryState.archifyReturn;
+        try {
+          if (fragment.has('archifyView')) {
+            fragment.delete('archifyView');
+            var url = new URL(location.href);
+            url.hash = fragment.toString();
+            history.replaceState(entryState, '', url.href);
+          } else history.replaceState(entryState, '');
+        } catch (_) {}
+        restoreViewport(saved);
+        return true;
+      }
+      // Cold returns restore after layout, before the usual deep-link camera.
+      // A bfcache return already has layout and receives pageshow a second time.
+      var hasReturn = (history.state && history.state.archifyReturn) ||
+        new URLSearchParams(location.hash.slice(1)).has('archifyView');
+      if (!hasReturn) requestAnimationFrame(syncSemantic);
+      window.addEventListener('pageshow', function (event) {
+        if (hasReturn || event.persisted) requestAnimationFrame(function () {
+          if (!restoreReturn() && hasReturn) syncSemantic();
+          hasReturn = false;
+        });
+      });
 
       return {
+        captureViewport: captureViewport,
+        validViewport: function (value) { return !!parseViewport(value); },
         zoomIn: function () { zoom(state.scale + 0.25); },
         zoomOut: function () { zoom(state.scale - 0.25); },
         reset: reset,

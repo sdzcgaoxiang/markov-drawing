@@ -135,6 +135,7 @@ const SUBTITLE_SLOT_RE = /^([ \t]*)<p class="subtitle">\[Subtitle description\]<
 const SOURCE_EVIDENCE_PLACEHOLDER = '    <!-- ARCHIFY:SOURCE_EVIDENCE_DATA -->';
 const I18N_PLACEHOLDER = '    <!-- ARCHIFY:I18N_DATA -->';
 const EXPLANATIONS_PLACEHOLDER = '    <!-- ARCHIFY:EXPLANATIONS_DATA -->';
+const PROCESS_PLACEHOLDER = '    <!-- ARCHIFY:PROCESS_DATA -->';
 const PAYLOADS_PLACEHOLDER = '    <!-- ARCHIFY:PAYLOADS_DATA -->';
 
 function serializeScriptJson(value) {
@@ -162,6 +163,7 @@ export function applyTemplate(template, {
   feedbackLinks = true,
   sourceEvidence = null,
   explanations = null,
+  processes = null,
   payloads = null,
 }) {
   if (!SVG_SLOT_RE.test(template)) {
@@ -191,6 +193,10 @@ export function applyTemplate(template, {
   const hasExplanations = explanations && Object.keys(explanations).length > 0;
   if (hasExplanations && !template.includes(EXPLANATIONS_PLACEHOLDER)) {
     throw new Error(`applyTemplate: node explanations require placeholder ${JSON.stringify(EXPLANATIONS_PLACEHOLDER)}`);
+  }
+  const hasProcesses = processes && Object.keys(processes).length > 0;
+  if (hasProcesses && !template.includes(PROCESS_PLACEHOLDER)) {
+    throw new Error(`applyTemplate: node processes require placeholder ${JSON.stringify(PROCESS_PLACEHOLDER)}`);
   }
   // Message/flow payloads follow the same reader-only contract: one JSON block
   // outside the SVG, emitted only when a document authors at least one payload.
@@ -224,6 +230,9 @@ export function applyTemplate(template, {
       : '')
     .replace(EXPLANATIONS_PLACEHOLDER, () => hasExplanations
       ? `    <script id="archify-explanations-data" type="application/json">${explanationsJson}</script>`
+      : '')
+    .replace(PROCESS_PLACEHOLDER, () => hasProcesses
+      ? `    <script id="archify-process-data" type="application/json">${serializeScriptJson(processes)}</script>`
       : '')
     .replace(PAYLOADS_PLACEHOLDER, () => hasPayloads
       ? `    <script id="archify-payloads-data" type="application/json">${payloadsJson}</script>`
