@@ -1,0 +1,26 @@
+# Markov  drawing
+
+一个 Codex 插件，内含三个技能。
+
+- **Archify** 生成可交互的架构图、流程图、时序图等。单击节点会保留当前视图并展示已有说明。需要放大时，使用详情卡的「定位到节点」。
+- **code-learning-explainer** 依据源码讲解模块和计算过程，附名词库。
+- **ppt-production** 绘制可编辑的中文技术汇报图，支持用户提供的 PPT 模板。
+
+## 安装
+
+有仓库读取权限的用户可在 Codex CLI 中添加市场并安装插件。
+
+```sh
+codex plugin marketplace add sdzcgaoxiang/markov-drawing
+codex plugin add markov-drawing@markov
+```
+
+更新市场用 `codex plugin marketplace upgrade markov`，然后重新安装插件以获取新版本。
+
+## 使用
+
+- Archify CLI 需要 Node.js 18 或更高版本。浏览器验证和部分导出需要 Chrome 或 Chromium。
+- PPT 制作遵循 Codex 的 Presentations 工作流。提供一个适用的模板，或将 `MARKOV_DRAWING_PPT_TEMPLATES` 指向自己的模板目录。
+- 用 Git 管理发布版本。更新插件时递增 `plugins/markov-drawing/plugin.json` 的版本号。
+
+Archify 基于 [tt-a1i/archify](https://github.com/tt-a1i/archify) 3.3.1。此版本修改了节点详情和定位交互，相关许可证和声明随 Archify 一并保留。
