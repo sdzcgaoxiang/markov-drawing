@@ -1,12 +1,12 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-  "name": "markov-drawing",
-  "version": "0.1.0",
+  "name": "archify-markov",
+  "version": "0.1.1",
   "description": "Explain source code, create interactive diagrams, and draw editable technical presentations.",
   "extensions": {
     "com.openai": {
       "interface": {
-        "displayName": "Markov  drawing",
+        "displayName": "archify-markov",
         "shortDescription": "代码讲解、交互图和可编辑的技术汇报图",
         "category": "Productivity"
       }

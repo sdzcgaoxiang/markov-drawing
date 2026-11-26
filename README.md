@@ -1,4 +1,4 @@
-# Markov  drawing
+# archify-markov
 
 一个 Codex 插件，内含三个技能。
 
@@ -12,8 +12,10 @@
 
 ```sh
 codex plugin marketplace add sdzcgaoxiang/markov-drawing
-codex plugin add markov-drawing@markov
+codex plugin add archify-markov@markov
 ```
+
+从 0.1.0 升级时，先刷新市场并安装新版，确认启用后用 `codex plugin remove markov-drawing@markov` 移除旧 ID。
 
 更新市场用 `codex plugin marketplace upgrade markov`，然后重新安装插件以获取新版本。
 
