@@ -1,0 +1,1029 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>技术结果交互报告</title>
+<style>
+:root{color-scheme:light;--bg:#f3f5f8;--surface:#fff;--soft:#f6f8fb;--text:#1b293c;--muted:#58677a;--grid:#dce3ec;--blue:#2a78d6;--radius:16px}
+:root[data-theme=dark]{color-scheme:dark;--bg:#101720;--surface:#19232f;--soft:#202d3b;--text:#e6edf5;--muted:#acbbcd;--grid:#364557;--blue:#66aaff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:14px/1.65 "PingFang SC",system-ui,sans-serif}
+main{max-width:1480px;margin:auto;padding:32px 32px 48px}
+h1,h2,h3{margin:0;line-height:1.3}h1{font-size:28px;letter-spacing:-.02em}h2{font-size:20px}h3{font-size:15px}
+p{margin:8px 0 15px}.sub,small{color:var(--muted)}
+.topline,.conditions,.tabs,.filters,.legend{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap}
+.topline{justify-content:space-between}.conditions{margin:14px 0}
+.chip{background:var(--soft);border:1px solid var(--grid);border-radius:8px;padding:2px 8px;color:var(--muted);font-size:12px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:8px;margin-bottom:18px}
+.kpi,section,details{background:var(--surface);border:1px solid var(--grid);border-radius:var(--radius);padding:18px;min-width:0;box-shadow:0 2px 8px #14243c06}
+.kpi strong{display:block;font-size:27px;font-variant-numeric:tabular-nums}
+.filters{position:sticky;top:0;z-index:2;background:var(--surface);border:1px solid var(--grid);border-radius:8px;padding:9px 13px}
+button,select,.tabs a{background:var(--surface);color:var(--text);font:inherit;border:1px solid var(--grid);border-radius:8px;padding:4px 9px;min-height:32px}
+button{cursor:pointer}.tabs a{text-decoration:none}.tabs a[aria-current]{background:var(--text);color:var(--surface)}
+button:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+section,details{margin-top:16px}
+.panels{display:grid;grid-template-columns:minmax(0,1fr);gap:24px;margin-top:12px}
+.panels > div{min-width:0}
+canvas{display:block;width:100%;height:520px;touch-action:pan-y}
+.legend{color:var(--muted);font-size:12px}.legend i{width:10px;height:10px;border-radius:50%;display:inline-block;margin-right:5px}
+.scroll{overflow:auto;border:1px solid var(--grid);border-radius:8px;margin-top:12px;max-width:100%}
+table{border-collapse:collapse;width:100%;white-space:nowrap;font-size:12px;font-variant-numeric:tabular-nums}
+th,td{padding:8px 12px;border-bottom:1px solid var(--grid);text-align:right}
+th:first-child,td:first-child{text-align:left}th{background:var(--soft);color:var(--muted)}tbody tr:nth-child(even){background:var(--soft)}
+tr.selected td{background:color-mix(in srgb,var(--blue) 15%,var(--surface))}
+summary{cursor:pointer;font-weight:650}
+@media(max-width:900px){main{padding:22px 14px}canvas{height:460px}}
+.chart-tools,#kv{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px}
+.chart-tools{margin:10px 0}.chart-tools fieldset{border:0;padding:0;margin:0}.chart-tools legend{font-size:12px;color:var(--muted)}
+#kv label{display:inline-flex;gap:5px;align-items:center;cursor:pointer}#kv input{margin:0}
+:is(#series-count,#retention-series-count){color:var(--muted);font-variant-numeric:tabular-nums}.legend span{display:inline-flex;align-items:center;gap:5px}
+.legend b{width:28px;border-top:3px solid}.legend{margin-bottom:4px}:is(#point,#retention-point){display:block;white-space:pre-line;font-variant-numeric:tabular-nums}
+[hidden]{display:none!important}.tabs{flex-basis:100%;padding-bottom:8px;border-bottom:1px solid var(--grid)}.nav-group{display:grid;gap:5px;border-left:1px solid var(--grid);padding-left:14px}.nav-group strong{font-size:12px;color:var(--muted)}.nav-group a{display:inline-block}.barrow{display:grid;grid-template-columns:minmax(110px,150px) 1fr;gap:10px;align-items:center;margin:4px 0}.barpair{display:grid;gap:2px}.barpair span{display:flex;align-items:center;gap:6px;font:12px system-ui}.barpair i{display:inline-block;height:8px;min-width:1px;border-radius:2px}#comparison{padding:12px 0 20px;border-bottom:1px solid var(--grid);margin-bottom:16px}:is(#empty,#retention-empty){padding:26px;background:var(--soft);text-align:center}
+.tabs button[aria-pressed=true]{background:var(--text);color:var(--surface)}.tabs button:disabled{cursor:default}.barpair span{white-space:nowrap}.barpair i{flex-shrink:1}:is(#graph,#retention-graph){cursor:crosshair}:is(#point,#retention-point).active{background:var(--soft);border-inline-start:3px solid var(--blue);padding:6px 10px;margin-top:4px;color:var(--text)}:is(#point,#retention-point).active::first-line{font-weight:700}
+.memory-charts{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:12px}
+.memory-chart{min-width:0;border:1px solid var(--grid);border-radius:10px;padding:12px 14px}
+#diagnostics .memory-chart h4{margin:0 0 8px;font-size:14px}
+.memory-chart .stack-row{grid-template-columns:6.6em minmax(0,1fr)}
+.memory-chart .stack-track{height:32px}
+@media(min-width:901px){
+ .memory-charts{grid-template-rows:repeat(var(--memory-rows,2),auto);row-gap:0}
+ .memory-chart{display:grid;grid-row:1/-1;grid-template-rows:subgrid}
+ .memory-chart:first-child{grid-column:1}
+ .memory-chart:last-child{grid-column:2}
+ #memory-bars,#placement-bars{display:contents}
+}
+.placement-values{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 12px;margin-bottom:4px;font-size:13px;font-variant-numeric:tabular-nums}
+.placement-values strong{font-size:15px}
+@media(max-width:900px){.memory-charts{grid-template-columns:1fr;gap:12px}}
+:is(#point-layout,#retention-point-layout){margin-top:10px}:is(#point-layout,#retention-point-layout) .scroll{margin-top:4px}:is(#layout-table,#retention-layout-table) td,:is(#layout-table,#retention-layout-table) th{padding:4px 8px}
+
+.filters{position:static;margin-top:14px}.options{display:inline-flex;flex-wrap:wrap;gap:5px}.options button,#kv label{background:var(--soft);border:1px solid var(--grid);border-radius:6px;padding:4px 9px;color:var(--text);font:inherit;cursor:pointer}
+.options button[aria-pressed=true],#kv label:has(:checked){background:var(--blue);border-color:var(--blue);color:white}
+#kv input{position:absolute;opacity:0;width:1px}#kv label:focus-within{outline:2px solid var(--blue);outline-offset:2px}
+.group{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}.group>span:first-child{color:var(--muted)}:is(#series-count,#retention-series-count){margin-left:auto}
+.nav-actions{display:flex;gap:8px}.point-caption{font-weight:600;margin:10px 0}.stack-row{display:grid;grid-template-columns:7em 1fr;align-items:center;gap:8px;margin:8px 0}.stack-track{display:flex;height:28px;background:var(--soft);border-radius:4px;overflow:hidden}.stack-track span{height:100%}
+#diagnostics h3{margin-top:18px}.break-legend{display:flex;gap:12px;flex-wrap:wrap;font-size:13px;color:var(--muted)}.break-legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px}
+#time-unit{margin:8px 0}.kpis{margin-top:12px}#archive h3{margin-top:16px}
+:is(#plot-area,#retention-plot-area){position:relative;--ref-ink:#89364b;--ref-line:#ae5265;--ref-bg:#fbf1f3}
+:root[data-theme=dark] :is(#plot-area,#retention-plot-area){--ref-ink:#ffc1cc;--ref-line:#dd899c;--ref-bg:#382930}
+:is(#baseline-tag,#retention-baseline-tag){box-sizing:border-box;position:absolute;right:0;top:var(--reference-y,50%);transform:translateY(-50%);width:188px;padding:9px 12px;background:var(--ref-bg);border-left:3px solid var(--ref-line);border-radius:0 7px 7px 0;color:var(--ref-ink);line-height:1.35;pointer-events:none}
+:is(#baseline-tag,#retention-baseline-tag) strong{display:block;font-size:29px;letter-spacing:-1px;font-variant-numeric:tabular-nums}
+:is(#baseline-tag,#retention-baseline-tag) span{font-size:16px;font-weight:600;white-space:nowrap}
+:is(#plot-area,#retention-plot-area).compact :is(#baseline-tag,#retention-baseline-tag){position:static;transform:none;width:auto;display:flex;align-items:center;gap:12px;margin:8px 0;padding:5px 12px}
+.stack-row{grid-template-columns:5em minmax(0,1fr);align-items:start}
+.stack-row>.stack-content{min-width:0}
+.stack-row{line-height:1.45}
+.stack-batch{display:block;color:var(--muted);font-size:11px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.stack-content{position:relative}
+.stack-bar{position:relative;padding-bottom:var(--callout-room,0px)}
+.stack-bar .stack-track{box-sizing:border-box;border:1px solid var(--grid);overflow:visible}
+.stack-track>span{display:block;box-sizing:border-box;flex-grow:0;flex-shrink:0}
+.stack-track>:first-child{border-radius:3px 0 0 3px}
+.stack-track>:last-child{border-radius:0 3px 3px 0}
+.stack-track>span:only-child{border-radius:3px}
+.stack-track .free-space,.break-legend .free-space{border:1px dashed var(--muted);box-sizing:border-box;background:var(--surface)}
+.stack-context{border-inline-start:3px solid;padding-inline-start:7px;font-weight:700;margin:14px 0 6px}
+.stack-annotations{position:absolute;inset:0;pointer-events:none}
+.stack-callout{position:absolute;transform:translateX(-50%);font-size:12px;line-height:18px;white-space:nowrap;font-weight:650;color:var(--text)}
+.stack-annotation.inside .stack-callout{color:#fff}
+.stack-annotation.inside.free-label .stack-callout{color:var(--text)}
+.stack-leader{position:absolute;height:1px;background:var(--segment-color);transform-origin:left center;opacity:.85}
+.stack-bar.has-tail .stack-track{margin-inline-end:136px}
+.stack-tail{position:absolute;top:0;font-size:12px;line-height:1.25;white-space:nowrap;font-variant-numeric:tabular-nums}
+.stack-tail strong,.stack-tail span{display:block}
+.stack-tail span{color:var(--muted)}
+@media(max-width:620px){
+ .stack-bar.has-tail .stack-track{margin-inline-end:0}
+ .stack-tail{position:static;margin-top:var(--callout-room);display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
+ .stack-bar.has-tail{padding-bottom:0}
+}
+#kv-box{border:0;margin:0;padding:0}#kv-box legend{color:var(--muted);font-size:12px}
+#model{flex:1}.filters>.group:first-child{width:100%}
+.stack-context{margin:7px 0 2px}.stack-row{margin:3px 0;line-height:1.3}
+.memory-chart .stack-track,.stack-track{height:23px}.placement-values{margin:0;font-size:12px;gap:0 8px}
+#placement-bars .stack-track{background:transparent;border-color:transparent}
+#diagnostics .memory-chart h4{margin-bottom:4px}
+.method-block{margin-top:18px}.method-block h3{color:var(--text)}
+.method-block .scroll{margin-top:7px}
+.method-table td{white-space:normal;text-align:left}.method-table tbody th{text-align:left;width:11em}.method-table th{vertical-align:top}
+#workload-models th:nth-last-child(-n+2),#workload-models td:nth-last-child(-n+2){text-align:left}
+.method-notes{margin:8px 0 0;padding-left:1.5em}.method-notes li+li{margin-top:5px}
+#pair-heading,#capacity-section h3,#comparison h3{margin-top:10px}
+.bar-track{display:block;background:var(--soft);height:9px;border-radius:3px}
+.bar-track i{height:100%;display:block;background:#177f70;border-radius:3px}
+.model-link{font:inherit;background:transparent;color:var(--blue);border:0;padding:0}
+.time-heading{display:flex;align-items:center;gap:14px;margin:14px 0 5px}
+#diagnostics .time-heading h3,#time-unit{margin:0}
+#time-unit button{font-size:12px;min-height:26px;padding:1px 8px}
+#time-bars{display:grid;grid-template-columns:minmax(0,1fr);gap:5px 22px}
+#time-bars>.break-legend{grid-column:1/-1}
+.time-group{min-width:0}.time-group .stack-context{margin:1px 0 3px;line-height:1.35}
+.time-group .stack-row{grid-template-columns:4.2em minmax(0,1fr);margin:2px 0}
+.time-group .stack-bar.has-tail{min-height:31px}
+.time-data{box-shadow:none;border:0;border-top:1px solid var(--grid);border-radius:0;margin:7px 0 0;padding:5px 0 0}
+.time-data>summary{font-size:13px;color:var(--muted)}
+@media(min-width:980px){#time-bars:has(.time-group:nth-of-type(3)){grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:620px){.time-group .has-tail{padding-bottom:0}.time-group .stack-tail{justify-content:flex-start;margin-top:var(--callout-room,0px)}}
+.scenario-strip{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin-top:5px}
+.scenario{background:var(--soft);border:1px solid var(--grid);border-radius:6px;padding:4px 9px;line-height:1.35;text-align:left;font-variant-numeric:tabular-nums}
+.scenario span,.scenario strong{display:block}.scenario span{font-size:12px;color:var(--muted)}.scenario strong{font-size:14px}
+button.scenario:hover,button.scenario:focus-visible{border-color:var(--blue)}
+#retention-capacity-note{font-size:13px;margin:5px 0 0}
+#models-section #comparison{margin:0;border:0;padding:0}
+@media(max-width:620px){.scenario-strip{grid-template-columns:repeat(2,minmax(0,1fr))}}
+#section-nav{display:flex;flex-wrap:wrap;gap:6px 18px;margin:12px 0}
+#section-nav a{color:var(--blue);text-underline-offset:3px}
+#spec-conclusion{border-inline-start:3px solid var(--blue);padding:6px 12px;background:var(--soft);font-weight:600}
+#capacity-evidence{margin-top:16px}#ddr-graph{height:300px;cursor:crosshair}
+#two-points thead tr:first-child th{text-align:center}
+#two-points :is(th,td){padding:5px 9px}#two-points tbody td:nth-child(6){border-left:1px solid var(--grid)}
+</style>
+<main>
+ <header id="overview">
+  <div class="topline"><h1>技术结果交互报告</h1><div class="nav-actions"><button id="methods-link">详细负载设定</button><button id="theme">切换主题</button></div></div>
+  <p class="sub" id="example-notice" hidden>本页使用虚构数据演示图表与交互。</p>
+ </header>
+ <div class="filters" aria-label="全局筛选">
+  <div class="group" id="mtp-mode-box" hidden><span>数据方案</span><div class="options" role="group" aria-label="数据方案" id="mtp-mode"></div></div>
+  <div class="group" ><span>模型</span><div class="options" role="group" aria-label="模型" id="model"></div></div>
+  <div class="group" ><span>部署卡数</span><div class="options" role="group" aria-label="部署卡数" id="cards"></div></div>
+  <div class="group" ><span>TPOT 上限</span><div class="options" role="group" aria-label="TPOT 上限" id="tpot"></div></div>
+  <div class="group" ><span>DDR 带宽</span><div class="options" role="group" aria-label="DDR 带宽" id="ddr"></div></div>
+  <div id="capacity-limit-box" class="group" hidden><span>DDR 容量上限</span><div class="options" role="group" aria-label="DDR 容量上限" id="capacity-limit"></div><small id="capacity-limit-caption"></small></div>
+    <fieldset id="kv-box"><legend>上下文长度（token，可多选）</legend><div id="kv"></div></fieldset>
+ </div>
+ <nav id="section-nav" aria-label="页内导航"><a href="#trend">吞吐</a><a href="#diagnostics">容量与时间拆解</a><a href="#capacity-section">HBM 减容</a><a href="#cards-section">64／128 卡对照</a></nav>
+ <section id="trend">
+  <h2 id="heading"></h2>
+
+  <p id="spec-conclusion" aria-live="polite"></p>
+  <div id="trend-chart"></div>
+ </section>
+ <section id="diagnostics"><h2>性能与显存对比</h2><p class="point-caption" id="detail-caption"></p>
+ <div id="detail-body"><div class="scroll"><table id="perf-table"></table></div>
+ <h3>每卡 HBM 与 DDR 容量分布</h3>
+ <div class="memory-charts">
+  <div class="memory-chart"><h4 id="hbm-composition-title">HBM 容量拆解</h4><div id="memory-bars"></div></div>
+  <div class="memory-chart"><h4 id="placement-scale">HBM 与 DDR 实占（GiB/卡）</h4><div id="placement-bars"></div></div>
+ </div>
+ <div class="scroll"><table id="memory-table"></table></div>
+ <p class="point-caption">空闲按静态实占计算。开启预取时，空闲包括预留容量和可自由分配容量。</p>
+ <div class="time-heading"><h3 id="time-title">时间拆解</h3><div id="time-unit" class="options" role="group" aria-label="时间单位"></div></div>
+ <div id="time-bars"></div><details class="time-data"><summary>逐项时间明细</summary><div class="scroll"><table id="time-table"></table></div></details></div></section>
+ <div id="trend-data"></div>
+ <section id="capacity-section"><h2>HBM 减容收益</h2>
+  <div id="retention-chart"></div><div id="capacity-evidence">
+  <h3>KV 卸载的 DDR 实占随 HBM 容量变化</h3>
+  <div class="legend" id="ddr-legend"></div>
+  <canvas id="ddr-graph" tabindex="0" role="img" aria-label="每卡 DDR 实占（GiB），点击容量点或使用左右方向键选择对比点" aria-describedby="compare-heading"></canvas>
+  <h3 id="compare-heading"></h3><div class="scroll"><table id="two-points" aria-labelledby="compare-heading"></table></div>
+ </div><div id="retention-data"></div></section>
+ <section id="cards-section"><h2>64／128 卡对照</h2><h3 id="pair-heading"></h3><div id="pair-chart"></div><div class="scroll"><table id="pair-table"></table></div><div id="pair-downloads"></div></section>
+ <template id="chart-template">  <div class="panels" id="curve-panels">
+   <div><h3 id="chart-heading"></h3><div class="chart-tools">
+
+<div class="group" id="baseline-box" hidden><span>全 HBM 基线</span><div class="options" role="group" aria-label="全 HBM 基线" id="baseline"></div></div>
+<div class="group" id="metric-box"><span>纵轴</span><div class="options" role="group" aria-label="纵轴" id="metric"></div></div>
+    <span id="series-count"></span></div><div class="legend" id="legend"></div>
+    <p id="empty" role="status" hidden>勾选一个或多个 KV 长度即可显示曲线。</p>
+    <div id="plot-area"><div id="baseline-tag" hidden><strong>100%</strong><span id="baseline-caption"></span></div>
+    <canvas id="graph" tabindex="0" aria-describedby="point" role="img" aria-label="选中工况随 HBM 配置变化的结果，可查看下方逐点数据"></canvas></div>
+    <small id="point" aria-live="polite"></small>
+    <div id="point-layout" hidden><h3 id="layout-title">寻优配置</h3><div class="scroll"><table id="layout-table" aria-labelledby="layout-title"></table></div></div></div>
+   <div id="summary-panel"><h3 id="summary-title"></h3><div class="scroll"><table id="summary"></table></div><p id="capacity-note" hidden></p></div>
+  </div></template>
+ <template id="data-template"> <details id="point-data"><summary>选中工况的逐点数据</summary><div class="scroll"><table id="points"></table></div><p id="downloads"></p></details>
+</template>
+ <details id="models-section"><summary>模型收益对照</summary><div id="comparison"></div></details>
+ <details id="methods"><summary>详细负载设定</summary>
+  <div class="method-block">
+   <h3 id="workload-hardware-title">硬件与组网</h3>
+   <div class="scroll"><table id="workload-hardware" class="method-table" aria-labelledby="workload-hardware-title"></table></div>
+  </div>
+  <div class="method-block">
+   <h3 id="workload-models-title">模型结构与上下文</h3>
+   <div class="scroll"><table id="workload-models" aria-labelledby="workload-models-title"></table></div>
+   <p class="sub">模型结构、负载和运行设定与当前数据方案对应。</p>
+  </div>
+  <div class="method-block">
+   <h3 id="workload-search-title">负载、精度与寻优</h3>
+   <div class="scroll"><table id="workload-load" class="method-table" aria-labelledby="workload-search-title"></table></div>
+   <h4>算子精度与通信数据类型</h4>
+   <div class="scroll"><table id="workload-precision" class="method-table"></table></div>
+   <h4>执行与输出</h4>
+   <div class="scroll"><table id="workload-execution" class="method-table"></table></div>
+  </div>
+  <div class="method-block">
+   <h3>指标与读图</h3>
+   <ul class="method-notes">
+    <li>同档吞吐增幅以相同 HBM 容量的全 HBM 吞吐为基线；减容保留率以选定容量的全 HBM 吞吐为基线，默认 192 GiB/卡。基线按模型、卡数、KV 长度和 TPOT 匹配。</li>
+    <li>64／128 卡对照按同模型、KV、HBM、DDR 带宽和 TPOT 配对，在共同可比工况中统计单卡吞吐增幅达到 5% 的比例。</li>
+    <li>DDR 限容优先沿用符合上限的原入选点。原点超限时，在该 DDR 容量下重新搜索并行配置和 batch。补搜完成前曲线留空，收益统计只使用已经确认的点。</li>
+    <li>容量拆解中，驻留 KV 等于总 KV 减去 DDR 实占。激活按逻辑显存减去总权重和总 KV 推算。热点 KV 缓冲区计入 HBM 静态实占，HBM 空闲包含预取预留。</li>
+    <li>时间拆解按同一次迭代的计算、访存、通信和算子启动暴露耗时统计。各项占比以四项耗时之和为分母。实际 TPOT 的单位为 ms/token。</li>
+   </ul>
+  </div>
+ </details>
+ <details id="archive"><summary>汇总统计附录</summary><div id="kpis" class="kpis"></div>
+  <p id="coverage"></p><small id="d5-status"></small><div id="archive-tables"></div></details>
+</main>
+<!-- 替换下方 JSON 以更新报告。按需保留 alternateReport，实跑数据将 isExample 设为 false。 -->
+<script type="application/json" id="data">{"d2":[{"model":"sample_a","prefetch":4.6454,"prefetch_mean":6.296557142857143,"prefetch_max":19.544,"prefetch_ge5":7,"covered":14,"planned":14,"n":14},{"model":"sample_b","prefetch":4.98665,"prefetch_mean":6.91285,"prefetch_max":21.9245,"prefetch_ge5":7,"covered":14,"planned":14,"n":14}],"downloads":{"d2":{"示例点表":"model,cards,kv,tpot,hbm,ddr,full,prefetch,prefetch_gain,prefetch_status\nsample_a,128,131072,25,112,320,4134,4774,15.4814,ok\nsample_a,128,131072,25,128,320,4790,5302,10.6889,ok\nsample_a,128,131072,25,144,320,5446,5830,7.051,ok\nsample_a,128,131072,25,160,320,6102,6358,4.1953,ok\nsample_a,128,131072,25,176,320,6758,6886,1.8941,ok\nsample_a,128,131072,25,192,320,7000,7000,0.0,ok\nsample_a,128,131072,25,208,320,7000,7000,0.0,ok\nsample_a,128,524288,25,112,320,3684,4404,19.544,ok\nsample_a,128,524288,25,128,320,4340,4916,13.2719,ok\nsample_a,128,524288,25,144,320,4996,5428,8.6469,ok\nsample_a,128,524288,25,160,320,5652,5940,5.0955,ok\nsample_a,128,524288,25,176,320,6308,6452,2.2828,ok\nsample_a,128,524288,25,192,320,6964,6964,0.0,ok\nsample_a,128,524288,25,208,320,7000,7000,0.0,ok\nsample_b,128,131072,25,112,320,3734,4374,17.1398,ok\nsample_b,128,131072,25,128,320,4390,4902,11.6629,ok\nsample_b,128,131072,25,144,320,5046,5430,7.61,ok\nsample_b,128,131072,25,160,320,5702,5958,4.4897,ok\nsample_b,128,131072,25,176,320,6358,6486,2.0132,ok\nsample_b,128,131072,25,192,320,7000,7000,0.0,ok\nsample_b,128,131072,25,208,320,7000,7000,0.0,ok\nsample_b,128,524288,25,112,320,3284,4004,21.9245,ok\nsample_b,128,524288,25,128,320,3940,4516,14.6193,ok\nsample_b,128,524288,25,144,320,4596,5028,9.3995,ok\nsample_b,128,524288,25,160,320,5252,5540,5.4836,ok\nsample_b,128,524288,25,176,320,5908,6052,2.4374,ok\nsample_b,128,524288,25,192,320,6564,6564,0.0,ok\nsample_b,128,524288,25,208,320,7000,7000,0.0,ok"},"d5":{"示例点表":"model,cards,kv,tpot,hbm,ddr,full,prefetch,prefetch_gain,prefetch_status\nsample_a,64,131072,25,112,320,3942,4710,19.4825,ok\nsample_a,64,131072,25,128,320,4598,5238,13.9191,ok\nsample_a,64,131072,25,144,320,5254,5766,9.745,ok\nsample_a,64,131072,25,160,320,5910,6294,6.4975,ok\nsample_a,64,131072,25,176,320,6566,6822,3.8989,ok\nsample_a,64,131072,25,192,320,7000,7000,0.0,ok\nsample_a,64,131072,25,208,320,7000,7000,0.0,ok\nsample_a,64,524288,25,112,320,3492,4340,24.2841,ok\nsample_a,64,524288,25,128,320,4148,4852,16.972,ok\nsample_a,64,524288,25,144,320,4804,5364,11.657,ok\nsample_a,64,524288,25,160,320,5460,5876,7.619,ok\nsample_a,64,524288,25,176,320,6116,6388,4.4474,ok\nsample_a,64,524288,25,192,320,6772,6900,1.8901,ok\nsample_a,64,524288,25,208,320,7000,7000,0.0,ok\nsample_b,64,131072,25,112,320,3542,4310,21.6827,ok\nsample_b,64,131072,25,128,320,4198,4838,15.2454,ok\nsample_b,64,131072,25,144,320,4854,5366,10.548,ok\nsample_b,64,131072,25,160,320,5510,5894,6.9691,ok\nsample_b,64,131072,25,176,320,6166,6422,4.1518,ok\nsample_b,64,131072,25,192,320,6822,6950,1.8763,ok\nsample_b,64,131072,25,208,320,7000,7000,0.0,ok\nsample_b,64,524288,25,112,320,3092,3940,27.4256,ok\nsample_b,64,524288,25,128,320,3748,4452,18.7834,ok\nsample_b,64,524288,25,144,320,4404,4964,12.7157,ok\nsample_b,64,524288,25,160,320,5060,5476,8.2213,ok\nsample_b,64,524288,25,176,320,5716,5988,4.7586,ok\nsample_b,64,524288,25,192,320,6372,6500,2.0088,ok\nsample_b,64,524288,25,208,320,7000,7000,0.0,ok\nsample_a,128,131072,25,112,320,4134,4774,15.4814,ok\nsample_a,128,131072,25,128,320,4790,5302,10.6889,ok\nsample_a,128,131072,25,144,320,5446,5830,7.051,ok\nsample_a,128,131072,25,160,320,6102,6358,4.1953,ok\nsample_a,128,131072,25,176,320,6758,6886,1.8941,ok\nsample_a,128,131072,25,192,320,7000,7000,0.0,ok\nsample_a,128,131072,25,208,320,7000,7000,0.0,ok\nsample_a,128,524288,25,112,320,3684,4404,19.544,ok\nsample_a,128,524288,25,128,320,4340,4916,13.2719,ok\nsample_a,128,524288,25,144,320,4996,5428,8.6469,ok\nsample_a,128,524288,25,160,320,5652,5940,5.0955,ok\nsample_a,128,524288,25,176,320,6308,6452,2.2828,ok\nsample_a,128,524288,25,192,320,6964,6964,0.0,ok\nsample_a,128,524288,25,208,320,7000,7000,0.0,ok\nsample_b,128,131072,25,112,320,3734,4374,17.1398,ok\nsample_b,128,131072,25,128,320,4390,4902,11.6629,ok\nsample_b,128,131072,25,144,320,5046,5430,7.61,ok\nsample_b,128,131072,25,160,320,5702,5958,4.4897,ok\nsample_b,128,131072,25,176,320,6358,6486,2.0132,ok\nsample_b,128,131072,25,192,320,7000,7000,0.0,ok\nsample_b,128,131072,25,208,320,7000,7000,0.0,ok\nsample_b,128,524288,25,112,320,3284,4004,21.9245,ok\nsample_b,128,524288,25,128,320,3940,4516,14.6193,ok\nsample_b,128,524288,25,144,320,4596,5028,9.3995,ok\nsample_b,128,524288,25,160,320,5252,5540,5.4836,ok\nsample_b,128,524288,25,176,320,5908,6052,2.4374,ok\nsample_b,128,524288,25,192,320,6564,6564,0.0,ok\nsample_b,128,524288,25,208,320,7000,7000,0.0,ok"}},"capacityCoverage":{"160":{},"176":{},"192":{},"208":{}},"single64":{"d2":[{"model":"sample_a","prefetch":7.058249999999999,"prefetch_mean":8.6009,"prefetch_max":24.2841,"prefetch_ge5":8,"covered":14,"planned":14,"n":14},{"model":"sample_b","prefetch":7.5952,"prefetch_mean":9.59905,"prefetch_max":27.4256,"prefetch_ge5":8,"covered":14,"planned":14,"n":14}],"downloads":{"d2":{"示例点表":"model,cards,kv,tpot,hbm,ddr,full,prefetch,prefetch_gain,prefetch_status\nsample_a,64,131072,25,112,320,3942,4710,19.4825,ok\nsample_a,64,131072,25,128,320,4598,5238,13.9191,ok\nsample_a,64,131072,25,144,320,5254,5766,9.745,ok\nsample_a,64,131072,25,160,320,5910,6294,6.4975,ok\nsample_a,64,131072,25,176,320,6566,6822,3.8989,ok\nsample_a,64,131072,25,192,320,7000,7000,0.0,ok\nsample_a,64,131072,25,208,320,7000,7000,0.0,ok\nsample_a,64,524288,25,112,320,3492,4340,24.2841,ok\nsample_a,64,524288,25,128,320,4148,4852,16.972,ok\nsample_a,64,524288,25,144,320,4804,5364,11.657,ok\nsample_a,64,524288,25,160,320,5460,5876,7.619,ok\nsample_a,64,524288,25,176,320,6116,6388,4.4474,ok\nsample_a,64,524288,25,192,320,6772,6900,1.8901,ok\nsample_a,64,524288,25,208,320,7000,7000,0.0,ok\nsample_b,64,131072,25,112,320,3542,4310,21.6827,ok\nsample_b,64,131072,25,128,320,4198,4838,15.2454,ok\nsample_b,64,131072,25,144,320,4854,5366,10.548,ok\nsample_b,64,131072,25,160,320,5510,5894,6.9691,ok\nsample_b,64,131072,25,176,320,6166,6422,4.1518,ok\nsample_b,64,131072,25,192,320,6822,6950,1.8763,ok\nsample_b,64,131072,25,208,320,7000,7000,0.0,ok\nsample_b,64,524288,25,112,320,3092,3940,27.4256,ok\nsample_b,64,524288,25,128,320,3748,4452,18.7834,ok\nsample_b,64,524288,25,144,320,4404,4964,12.7157,ok\nsample_b,64,524288,25,160,320,5060,5476,8.2213,ok\nsample_b,64,524288,25,176,320,5716,5988,4.7586,ok\nsample_b,64,524288,25,192,320,6372,6500,2.0088,ok\nsample_b,64,524288,25,208,320,7000,7000,0.0,ok"}},"capacityCoverage":{"160":{},"176":{},"192":{},"208":{}}},"points":{"d2":[{"model":"sample_a","cards":128,"kv":131072,"tpot":25,"hbm":112,"ddr":320,"full":4134,"prefetch":4774,"full_status":"ok","prefetch_status":"ok","prefetch_gain":15.4814},{"model":"sample_a","cards":128,"kv":131072,"tpot":25,"hbm":128,"ddr":320,"full":4790,"prefetch":5302,"full_status":"ok","prefetch_status":"ok","prefetch_gain":10.6889},{"model":"sample_a","cards":128,"kv":131072,"tpot":25,"hbm":144,"ddr":320,"full":5446,"prefetch":5830,"full_status":"ok","prefetch_status":"ok","prefetch_gain":7.051},{"model":"sample_a","cards":128,"kv":131072,"tpot":25,"hbm":160,"ddr":320,"full":6102,"prefetch":6358,"full_status":"ok","prefetch_status":"ok","prefetch_gain":4.1953},{"model":"sample_a","cards":128,"kv":131072,"tpot":25,"hbm":176,"ddr":320,"full":6758,"prefetch":6886,"full_status":"ok","prefetch_status":"ok","prefetch_gain":1.8941},{"model":"sample_a","cards":128,"kv":131072,"tpot":25,"hbm":192,"ddr":320,"full":7000,"prefetch":7000,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.0},{"model":"sample_a","cards":128,"kv":131072,"tpot":25,"hbm":208,"ddr":320,"full":7000,"prefetch":7000,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.0},{"model":"sample_a","cards":128,"kv":524288,"tpot":25,"hbm":112,"ddr":320,"full":3684,"prefetch":4404,"full_status":"ok","prefetch_status":"ok","prefetch_gain":19.544},{"model":"sample_a","cards":128,"kv":524288,"tpot":25,"hbm":128,"ddr":320,"full":4340,"prefetch":4916,"full_status":"ok","prefetch_status":"ok","prefetch_gain":13.2719},{"model":"sample_a","cards":128,"kv":524288,"tpot":25,"hbm":144,"ddr":320,"full":4996,"prefetch":5428,"full_status":"ok","prefetch_status":"ok","prefetch_gain":8.6469},{"model":"sample_a","cards":128,"kv":524288,"tpot":25,"hbm":160,"ddr":320,"full":5652,"prefetch":5940,"full_status":"ok","prefetch_status":"ok","prefetch_gain":5.0955},{"model":"sample_a","cards":128,"kv":524288,"tpot":25,"hbm":176,"ddr":320,"full":6308,"prefetch":6452,"full_status":"ok","prefetch_status":"ok","prefetch_gain":2.2828},{"model":"sample_a","cards":128,"kv":524288,"tpot":25,"hbm":192,"ddr":320,"full":6964,"prefetch":6964,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.0},{"model":"sample_a","cards":128,"kv":524288,"tpot":25,"hbm":208,"ddr":320,"full":7000,"prefetch":7000,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.0},{"model":"sample_b","cards":128,"kv":131072,"tpot":25,"hbm":112,"ddr":320,"full":3734,"prefetch":4374,"full_status":"ok","prefetch_status":"ok","prefetch_gain":17.1398},{"model":"sample_b","cards":128,"kv":131072,"tpot":25,"hbm":128,"ddr":320,"full":4390,"prefetch":4902,"full_status":"ok","prefetch_status":"ok","prefetch_gain":11.6629},{"model":"sample_b","cards":128,"kv":131072,"tpot":25,"hbm":144,"ddr":320,"full":5046,"prefetch":5430,"full_status":"ok","prefetch_status":"ok","prefetch_gain":7.61},{"model":"sample_b","cards":128,"kv":131072,"tpot":25,"hbm":160,"ddr":320,"full":5702,"prefetch":5958,"full_status":"ok","prefetch_status":"ok","prefetch_gain":4.4897},{"model":"sample_b","cards":128,"kv":131072,"tpot":25,"hbm":176,"ddr":320,"full":6358,"prefetch":6486,"full_status":"ok","prefetch_status":"ok","prefetch_gain":2.0132},{"model":"sample_b","cards":128,"kv":131072,"tpot":25,"hbm":192,"ddr":320,"full":7000,"prefetch":7000,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.0},{"model":"sample_b","cards":128,"kv":131072,"tpot":25,"hbm":208,"ddr":320,"full":7000,"prefetch":7000,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.0},{"model":"sample_b","cards":128,"kv":524288,"tpot":25,"hbm":112,"ddr":320,"full":3284,"prefetch":4004,"full_status":"ok","prefetch_status":"ok","prefetch_gain":21.9245},{"model":"sample_b","cards":128,"kv":524288,"tpot":25,"hbm":128,"ddr":320,"full":3940,"prefetch":4516,"full_status":"ok","prefetch_status":"ok","prefetch_gain":14.6193},{"model":"sample_b","cards":128,"kv":524288,"tpot":25,"hbm":144,"ddr":320,"full":4596,"prefetch":5028,"full_status":"ok","prefetch_status":"ok","prefetch_gain":9.3995},{"model":"sample_b","cards":128,"kv":524288,"tpot":25,"hbm":160,"ddr":320,"full":5252,"prefetch":5540,"full_status":"ok","prefetch_status":"ok","prefetch_gain":5.4836},{"model":"sample_b","cards":128,"kv":524288,"tpot":25,"hbm":176,"ddr":320,"full":5908,"prefetch":6052,"full_status":"ok","prefetch_status":"ok","prefetch_gain":2.4374},{"model":"sample_b","cards":128,"kv":524288,"tpot":25,"hbm":192,"ddr":320,"full":6564,"prefetch":6564,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.0},{"model":"sample_b","cards":128,"kv":524288,"tpot":25,"hbm":208,"ddr":320,"full":7000,"prefetch":7000,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.0}],"d5":[{"model":"sample_a","cards":64,"kv":131072,"tpot":25,"hbm":112,"ddr":320,"full":3942,"prefetch":4710,"full_status":"ok","prefetch_status":"ok","prefetch_gain":19.4825},{"model":"sample_a","cards":64,"kv":131072,"tpot":25,"hbm":128,"ddr":320,"full":4598,"prefetch":5238,"full_status":"ok","prefetch_status":"ok","prefetch_gain":13.9191},{"model":"sample_a","cards":64,"kv":131072,"tpot":25,"hbm":144,"ddr":320,"full":5254,"prefetch":5766,"full_status":"ok","prefetch_status":"ok","prefetch_gain":9.745},{"model":"sample_a","cards":64,"kv":131072,"tpot":25,"hbm":160,"ddr":320,"full":5910,"prefetch":6294,"full_status":"ok","prefetch_status":"ok","prefetch_gain":6.4975},{"model":"sample_a","cards":64,"kv":131072,"tpot":25,"hbm":176,"ddr":320,"full":6566,"prefetch":6822,"full_status":"ok","prefetch_status":"ok","prefetch_gain":3.8989},{"model":"sample_a","cards":64,"kv":131072,"tpot":25,"hbm":192,"ddr":320,"full":7000,"prefetch":7000,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.0},{"model":"sample_a","cards":64,"kv":131072,"tpot":25,"hbm":208,"ddr":320,"full":7000,"prefetch":7000,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.0},{"model":"sample_a","cards":64,"kv":524288,"tpot":25,"hbm":112,"ddr":320,"full":3492,"prefetch":4340,"full_status":"ok","prefetch_status":"ok","prefetch_gain":24.2841},{"model":"sample_a","cards":64,"kv":524288,"tpot":25,"hbm":128,"ddr":320,"full":4148,"prefetch":4852,"full_status":"ok","prefetch_status":"ok","prefetch_gain":16.972},{"model":"sample_a","cards":64,"kv":524288,"tpot":25,"hbm":144,"ddr":320,"full":4804,"prefetch":5364,"full_status":"ok","prefetch_status":"ok","prefetch_gain":11.657},{"model":"sample_a","cards":64,"kv":524288,"tpot":25,"hbm":160,"ddr":320,"full":5460,"prefetch":5876,"full_status":"ok","prefetch_status":"ok","prefetch_gain":7.619},{"model":"sample_a","cards":64,"kv":524288,"tpot":25,"hbm":176,"ddr":320,"full":6116,"prefetch":6388,"full_status":"ok","prefetch_status":"ok","prefetch_gain":4.4474},{"model":"sample_a","cards":64,"kv":524288,"tpot":25,"hbm":192,"ddr":320,"full":6772,"prefetch":6900,"full_status":"ok","prefetch_status":"ok","prefetch_gain":1.8901},{"model":"sample_a","cards":64,"kv":524288,"tpot":25,"hbm":208,"ddr":320,"full":7000,"prefetch":7000,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.0},{"model":"sample_b","cards":64,"kv":131072,"tpot":25,"hbm":112,"ddr":320,"full":3542,"prefetch":4310,"full_status":"ok","prefetch_status":"ok","prefetch_gain":21.6827},{"model":"sample_b","cards":64,"kv":131072,"tpot":25,"hbm":128,"ddr":320,"full":4198,"prefetch":4838,"full_status":"ok","prefetch_status":"ok","prefetch_gain":15.2454},{"model":"sample_b","cards":64,"kv":131072,"tpot":25,"hbm":144,"ddr":320,"full":4854,"prefetch":5366,"full_status":"ok","prefetch_status":"ok","prefetch_gain":10.548},{"model":"sample_b","cards":64,"kv":131072,"tpot":25,"hbm":160,"ddr":320,"full":5510,"prefetch":5894,"full_status":"ok","prefetch_status":"ok","prefetch_gain":6.9691},{"model":"sample_b","cards":64,"kv":131072,"tpot":25,"hbm":176,"ddr":320,"full":6166,"prefetch":6422,"full_status":"ok","prefetch_status":"ok","prefetch_gain":4.1518},{"model":"sample_b","cards":64,"kv":131072,"tpot":25,"hbm":192,"ddr":320,"full":6822,"prefetch":6950,"full_status":"ok","prefetch_status":"ok","prefetch_gain":1.8763},{"model":"sample_b","cards":64,"kv":131072,"tpot":25,"hbm":208,"ddr":320,"full":7000,"prefetch":7000,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.0},{"model":"sample_b","cards":64,"kv":524288,"tpot":25,"hbm":112,"ddr":320,"full":3092,"prefetch":3940,"full_status":"ok","prefetch_status":"ok","prefetch_gain":27.4256},{"model":"sample_b","cards":64,"kv":524288,"tpot":25,"hbm":128,"ddr":320,"full":3748,"prefetch":4452,"full_status":"ok","prefetch_status":"ok","prefetch_gain":18.7834},{"model":"sample_b","cards":64,"kv":524288,"tpot":25,"hbm":144,"ddr":320,"full":4404,"prefetch":4964,"full_status":"ok","prefetch_status":"ok","prefetch_gain":12.7157},{"model":"sample_b","cards":64,"kv":524288,"tpot":25,"hbm":160,"ddr":320,"full":5060,"prefetch":5476,"full_status":"ok","prefetch_status":"ok","prefetch_gain":8.2213},{"model":"sample_b","cards":64,"kv":524288,"tpot":25,"hbm":176,"ddr":320,"full":5716,"prefetch":5988,"full_status":"ok","prefetch_status":"ok","prefetch_gain":4.7586},{"model":"sample_b","cards":64,"kv":524288,"tpot":25,"hbm":192,"ddr":320,"full":6372,"prefetch":6500,"full_status":"ok","prefetch_status":"ok","prefetch_gain":2.0088},{"model":"sample_b","cards":64,"kv":524288,"tpot":25,"hbm":208,"ddr":320,"full":7000,"prefetch":7000,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.0},{"model":"sample_a","cards":128,"kv":131072,"tpot":25,"hbm":112,"ddr":320,"full":4134,"prefetch":4774,"full_status":"ok","prefetch_status":"ok","prefetch_gain":15.4814},{"model":"sample_a","cards":128,"kv":131072,"tpot":25,"hbm":128,"ddr":320,"full":4790,"prefetch":5302,"full_status":"ok","prefetch_status":"ok","prefetch_gain":10.6889},{"model":"sample_a","cards":128,"kv":131072,"tpot":25,"hbm":144,"ddr":320,"full":5446,"prefetch":5830,"full_status":"ok","prefetch_status":"ok","prefetch_gain":7.051},{"model":"sample_a","cards":128,"kv":131072,"tpot":25,"hbm":160,"ddr":320,"full":6102,"prefetch":6358,"full_status":"ok","prefetch_status":"ok","prefetch_gain":4.1953},{"model":"sample_a","cards":128,"kv":131072,"tpot":25,"hbm":176,"ddr":320,"full":6758,"prefetch":6886,"full_status":"ok","prefetch_status":"ok","prefetch_gain":1.8941},{"model":"sample_a","cards":128,"kv":131072,"tpot":25,"hbm":192,"ddr":320,"full":7000,"prefetch":7000,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.0},{"model":"sample_a","cards":128,"kv":131072,"tpot":25,"hbm":208,"ddr":320,"full":7000,"prefetch":7000,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.0},{"model":"sample_a","cards":128,"kv":524288,"tpot":25,"hbm":112,"ddr":320,"full":3684,"prefetch":4404,"full_status":"ok","prefetch_status":"ok","prefetch_gain":19.544},{"model":"sample_a","cards":128,"kv":524288,"tpot":25,"hbm":128,"ddr":320,"full":4340,"prefetch":4916,"full_status":"ok","prefetch_status":"ok","prefetch_gain":13.2719},{"model":"sample_a","cards":128,"kv":524288,"tpot":25,"hbm":144,"ddr":320,"full":4996,"prefetch":5428,"full_status":"ok","prefetch_status":"ok","prefetch_gain":8.6469},{"model":"sample_a","cards":128,"kv":524288,"tpot":25,"hbm":160,"ddr":320,"full":5652,"prefetch":5940,"full_status":"ok","prefetch_status":"ok","prefetch_gain":5.0955},{"model":"sample_a","cards":128,"kv":524288,"tpot":25,"hbm":176,"ddr":320,"full":6308,"prefetch":6452,"full_status":"ok","prefetch_status":"ok","prefetch_gain":2.2828},{"model":"sample_a","cards":128,"kv":524288,"tpot":25,"hbm":192,"ddr":320,"full":6964,"prefetch":6964,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.0},{"model":"sample_a","cards":128,"kv":524288,"tpot":25,"hbm":208,"ddr":320,"full":7000,"prefetch":7000,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.0},{"model":"sample_b","cards":128,"kv":131072,"tpot":25,"hbm":112,"ddr":320,"full":3734,"prefetch":4374,"full_status":"ok","prefetch_status":"ok","prefetch_gain":17.1398},{"model":"sample_b","cards":128,"kv":131072,"tpot":25,"hbm":128,"ddr":320,"full":4390,"prefetch":4902,"full_status":"ok","prefetch_status":"ok","prefetch_gain":11.6629},{"model":"sample_b","cards":128,"kv":131072,"tpot":25,"hbm":144,"ddr":320,"full":5046,"prefetch":5430,"full_status":"ok","prefetch_status":"ok","prefetch_gain":7.61},{"model":"sample_b","cards":128,"kv":131072,"tpot":25,"hbm":160,"ddr":320,"full":5702,"prefetch":5958,"full_status":"ok","prefetch_status":"ok","prefetch_gain":4.4897},{"model":"sample_b","cards":128,"kv":131072,"tpot":25,"hbm":176,"ddr":320,"full":6358,"prefetch":6486,"full_status":"ok","prefetch_status":"ok","prefetch_gain":2.0132},{"model":"sample_b","cards":128,"kv":131072,"tpot":25,"hbm":192,"ddr":320,"full":7000,"prefetch":7000,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.0},{"model":"sample_b","cards":128,"kv":131072,"tpot":25,"hbm":208,"ddr":320,"full":7000,"prefetch":7000,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.0},{"model":"sample_b","cards":128,"kv":524288,"tpot":25,"hbm":112,"ddr":320,"full":3284,"prefetch":4004,"full_status":"ok","prefetch_status":"ok","prefetch_gain":21.9245},{"model":"sample_b","cards":128,"kv":524288,"tpot":25,"hbm":128,"ddr":320,"full":3940,"prefetch":4516,"full_status":"ok","prefetch_status":"ok","prefetch_gain":14.6193},{"model":"sample_b","cards":128,"kv":524288,"tpot":25,"hbm":144,"ddr":320,"full":4596,"prefetch":5028,"full_status":"ok","prefetch_status":"ok","prefetch_gain":9.3995},{"model":"sample_b","cards":128,"kv":524288,"tpot":25,"hbm":160,"ddr":320,"full":5252,"prefetch":5540,"full_status":"ok","prefetch_status":"ok","prefetch_gain":5.4836},{"model":"sample_b","cards":128,"kv":524288,"tpot":25,"hbm":176,"ddr":320,"full":5908,"prefetch":6052,"full_status":"ok","prefetch_status":"ok","prefetch_gain":2.4374},{"model":"sample_b","cards":128,"kv":524288,"tpot":25,"hbm":192,"ddr":320,"full":6564,"prefetch":6564,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.0},{"model":"sample_b","cards":128,"kv":524288,"tpot":25,"hbm":208,"ddr":320,"full":7000,"prefetch":7000,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.0}]},"modelSettings":{"sample_a":{"displayName":"示例模型 A","layers":12,"denseLayers":12,"hidden":1536,"vocab":32000,"heads":8,"headDim":128,"attentionType":"示例注意力","layerCounts":{"Attention":12},"contexts":[131072,524288],"output":[256],"steps":[1],"acceptance":0.8,"quantization":{"计算":"FP16","通信":"FP16"}},"sample_b":{"displayName":"示例模型 B","layers":16,"denseLayers":16,"hidden":2048,"vocab":32000,"heads":12,"headDim":128,"attentionType":"示例注意力","layerCounts":{"Attention":16},"contexts":[131072,524288],"output":[256],"steps":[1],"acceptance":0.8,"quantization":{"计算":"FP16","通信":"FP16"}}},"workload":{"topology":"示例组网","cards":[64,128],"tpStrategy":"示例自动搜索","hbmRange":[112,128,144,160,176,192,208],"ddrBandwidth":[320],"ddrCapacity":[384,10240],"scenario":{"contexts":[131072,524288],"output":[256],"tpot":[25],"steps":[1],"acceptance":0.8},"prefetchReserveGib":0.25,"matrix":{"fp4_tflops":200,"fp8_tflops":100,"fp16_tflops":50,"efficiency":0.7},"vector":{"fp4_tflops":200,"fp8_tflops":100,"fp16_tflops":50,"efficiency":0.7},"interconnect":{"bandwidth":160,"latency":3,"efficiency":0.7},"hbm":{"bandwidth":900,"efficiency":0.75,"sparseEfficiency":0.6},"ddr":{"efficiency":0.65,"sparseEfficiency":0.5},"execution":{"timing_model":"示例计时模型","workers":1},"output":{"formats":["CSV"],"level":"摘要"}},"defaults":{"model":"sample_a","tpot":25,"ddr":320},"layouts":{"sample_a|64|131072|25|112|0|hbm":[33,4,2,4,8,2],"sample_a|64|131072|25|112|320|prefetch":[39,4,2,4,8,2],"sample_a|64|131072|25|128|0|hbm":[38,4,2,4,8,2],"sample_a|64|131072|25|128|320|prefetch":[44,4,2,4,8,2],"sample_a|64|131072|25|144|0|hbm":[44,4,2,4,8,2],"sample_a|64|131072|25|144|320|prefetch":[48,4,2,4,8,2],"sample_a|64|131072|25|160|0|hbm":[49,4,2,4,8,2],"sample_a|64|131072|25|160|320|prefetch":[52,4,2,4,8,2],"sample_a|64|131072|25|176|0|hbm":[55,4,2,4,8,2],"sample_a|64|131072|25|176|320|prefetch":[57,4,2,4,8,2],"sample_a|64|131072|25|192|0|hbm":[58,4,2,4,8,2],"sample_a|64|131072|25|192|320|prefetch":[58,4,2,4,8,2],"sample_a|64|131072|25|208|0|hbm":[58,4,2,4,8,2],"sample_a|64|131072|25|208|320|prefetch":[58,4,2,4,8,2],"sample_a|64|524288|25|112|0|hbm":[29,4,2,4,8,2],"sample_a|64|524288|25|112|320|prefetch":[36,4,2,4,8,2],"sample_a|64|524288|25|128|0|hbm":[35,4,2,4,8,2],"sample_a|64|524288|25|128|320|prefetch":[40,4,2,4,8,2],"sample_a|64|524288|25|144|0|hbm":[40,4,2,4,8,2],"sample_a|64|524288|25|144|320|prefetch":[45,4,2,4,8,2],"sample_a|64|524288|25|160|0|hbm":[46,4,2,4,8,2],"sample_a|64|524288|25|160|320|prefetch":[49,4,2,4,8,2],"sample_a|64|524288|25|176|0|hbm":[51,4,2,4,8,2],"sample_a|64|524288|25|176|320|prefetch":[53,4,2,4,8,2],"sample_a|64|524288|25|192|0|hbm":[56,4,2,4,8,2],"sample_a|64|524288|25|192|320|prefetch":[58,4,2,4,8,2],"sample_a|64|524288|25|208|0|hbm":[58,4,2,4,8,2],"sample_a|64|524288|25|208|320|prefetch":[58,4,2,4,8,2],"sample_b|64|131072|25|112|0|hbm":[30,4,2,4,8,2],"sample_b|64|131072|25|112|320|prefetch":[36,4,2,4,8,2],"sample_b|64|131072|25|128|0|hbm":[35,4,2,4,8,2],"sample_b|64|131072|25|128|320|prefetch":[40,4,2,4,8,2],"sample_b|64|131072|25|144|0|hbm":[40,4,2,4,8,2],"sample_b|64|131072|25|144|320|prefetch":[45,4,2,4,8,2],"sample_b|64|131072|25|160|0|hbm":[46,4,2,4,8,2],"sample_b|64|131072|25|160|320|prefetch":[49,4,2,4,8,2],"sample_b|64|131072|25|176|0|hbm":[51,4,2,4,8,2],"sample_b|64|131072|25|176|320|prefetch":[54,4,2,4,8,2],"sample_b|64|131072|25|192|0|hbm":[57,4,2,4,8,2],"sample_b|64|131072|25|192|320|prefetch":[58,4,2,4,8,2],"sample_b|64|131072|25|208|0|hbm":[58,4,2,4,8,2],"sample_b|64|131072|25|208|320|prefetch":[58,4,2,4,8,2],"sample_b|64|524288|25|112|0|hbm":[26,4,2,4,8,2],"sample_b|64|524288|25|112|320|prefetch":[33,4,2,4,8,2],"sample_b|64|524288|25|128|0|hbm":[31,4,2,4,8,2],"sample_b|64|524288|25|128|320|prefetch":[37,4,2,4,8,2],"sample_b|64|524288|25|144|0|hbm":[37,4,2,4,8,2],"sample_b|64|524288|25|144|320|prefetch":[41,4,2,4,8,2],"sample_b|64|524288|25|160|0|hbm":[42,4,2,4,8,2],"sample_b|64|524288|25|160|320|prefetch":[46,4,2,4,8,2],"sample_b|64|524288|25|176|0|hbm":[48,4,2,4,8,2],"sample_b|64|524288|25|176|320|prefetch":[50,4,2,4,8,2],"sample_b|64|524288|25|192|0|hbm":[53,4,2,4,8,2],"sample_b|64|524288|25|192|320|prefetch":[54,4,2,4,8,2],"sample_b|64|524288|25|208|0|hbm":[58,4,2,4,8,2],"sample_b|64|524288|25|208|320|prefetch":[58,4,2,4,8,2],"sample_a|128|131072|25|112|0|hbm":[34,8,2,8,8,2],"sample_a|128|131072|25|112|320|prefetch":[40,8,2,8,8,2],"sample_a|128|131072|25|128|0|hbm":[40,8,2,8,8,2],"sample_a|128|131072|25|128|320|prefetch":[44,8,2,8,8,2],"sample_a|128|131072|25|144|0|hbm":[45,8,2,8,8,2],"sample_a|128|131072|25|144|320|prefetch":[49,8,2,8,8,2],"sample_a|128|131072|25|160|0|hbm":[51,8,2,8,8,2],"sample_a|128|131072|25|160|320|prefetch":[53,8,2,8,8,2],"sample_a|128|131072|25|176|0|hbm":[56,8,2,8,8,2],"sample_a|128|131072|25|176|320|prefetch":[57,8,2,8,8,2],"sample_a|128|131072|25|192|0|hbm":[58,8,2,8,8,2],"sample_a|128|131072|25|192|320|prefetch":[58,8,2,8,8,2],"sample_a|128|131072|25|208|0|hbm":[58,8,2,8,8,2],"sample_a|128|131072|25|208|320|prefetch":[58,8,2,8,8,2],"sample_a|128|524288|25|112|0|hbm":[31,8,2,8,8,2],"sample_a|128|524288|25|112|320|prefetch":[37,8,2,8,8,2],"sample_a|128|524288|25|128|0|hbm":[36,8,2,8,8,2],"sample_a|128|524288|25|128|320|prefetch":[41,8,2,8,8,2],"sample_a|128|524288|25|144|0|hbm":[42,8,2,8,8,2],"sample_a|128|524288|25|144|320|prefetch":[45,8,2,8,8,2],"sample_a|128|524288|25|160|0|hbm":[47,8,2,8,8,2],"sample_a|128|524288|25|160|320|prefetch":[50,8,2,8,8,2],"sample_a|128|524288|25|176|0|hbm":[53,8,2,8,8,2],"sample_a|128|524288|25|176|320|prefetch":[54,8,2,8,8,2],"sample_a|128|524288|25|192|0|hbm":[58,8,2,8,8,2],"sample_a|128|524288|25|192|320|prefetch":[58,8,2,8,8,2],"sample_a|128|524288|25|208|0|hbm":[58,8,2,8,8,2],"sample_a|128|524288|25|208|320|prefetch":[58,8,2,8,8,2],"sample_b|128|131072|25|112|0|hbm":[31,8,2,8,8,2],"sample_b|128|131072|25|112|320|prefetch":[36,8,2,8,8,2],"sample_b|128|131072|25|128|0|hbm":[37,8,2,8,8,2],"sample_b|128|131072|25|128|320|prefetch":[41,8,2,8,8,2],"sample_b|128|131072|25|144|0|hbm":[42,8,2,8,8,2],"sample_b|128|131072|25|144|320|prefetch":[45,8,2,8,8,2],"sample_b|128|131072|25|160|0|hbm":[48,8,2,8,8,2],"sample_b|128|131072|25|160|320|prefetch":[50,8,2,8,8,2],"sample_b|128|131072|25|176|0|hbm":[53,8,2,8,8,2],"sample_b|128|131072|25|176|320|prefetch":[54,8,2,8,8,2],"sample_b|128|131072|25|192|0|hbm":[58,8,2,8,8,2],"sample_b|128|131072|25|192|320|prefetch":[58,8,2,8,8,2],"sample_b|128|131072|25|208|0|hbm":[58,8,2,8,8,2],"sample_b|128|131072|25|208|320|prefetch":[58,8,2,8,8,2],"sample_b|128|524288|25|112|0|hbm":[27,8,2,8,8,2],"sample_b|128|524288|25|112|320|prefetch":[33,8,2,8,8,2],"sample_b|128|524288|25|128|0|hbm":[33,8,2,8,8,2],"sample_b|128|524288|25|128|320|prefetch":[38,8,2,8,8,2],"sample_b|128|524288|25|144|0|hbm":[38,8,2,8,8,2],"sample_b|128|524288|25|144|320|prefetch":[42,8,2,8,8,2],"sample_b|128|524288|25|160|0|hbm":[44,8,2,8,8,2],"sample_b|128|524288|25|160|320|prefetch":[46,8,2,8,8,2],"sample_b|128|524288|25|176|0|hbm":[49,8,2,8,8,2],"sample_b|128|524288|25|176|320|prefetch":[50,8,2,8,8,2],"sample_b|128|524288|25|192|0|hbm":[55,8,2,8,8,2],"sample_b|128|524288|25|192|320|prefetch":[55,8,2,8,8,2],"sample_b|128|524288|25|208|0|hbm":[58,8,2,8,8,2],"sample_b|128|524288|25|208|320|prefetch":[58,8,2,8,8,2]},"pointDetails":{"sample_a|64|131072|25|112|0|hbm":{"memory":[20,10,64,4,14],"used":98,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|64|131072|25|112|320|prefetch":{"memory":[20,10,70,4,8],"used":104,"ddr":400,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|64|131072|25|128|0|hbm":{"memory":[20,10,80,4,14],"used":114,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|64|131072|25|128|320|prefetch":{"memory":[20,10,86,4,8],"used":120,"ddr":320,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|64|131072|25|144|0|hbm":{"memory":[20,10,96,4,14],"used":130,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|64|131072|25|144|320|prefetch":{"memory":[20,10,102,4,8],"used":136,"ddr":240,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|64|131072|25|160|0|hbm":{"memory":[20,10,112,4,14],"used":146,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|64|131072|25|160|320|prefetch":{"memory":[20,10,118,4,8],"used":152,"ddr":160,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|64|131072|25|176|0|hbm":{"memory":[20,10,128,4,14],"used":162,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|64|131072|25|176|320|prefetch":{"memory":[20,10,134,4,8],"used":168,"ddr":80,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|64|131072|25|192|0|hbm":{"memory":[20,10,144,4,14],"used":178,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|64|131072|25|192|320|prefetch":{"memory":[20,10,150,4,8],"used":184,"ddr":0,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|64|131072|25|208|0|hbm":{"memory":[20,10,160,4,14],"used":194,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|64|131072|25|208|320|prefetch":{"memory":[20,10,166,4,8],"used":200,"ddr":0,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|64|524288|25|112|0|hbm":{"memory":[20,10,64,4,14],"used":98,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|64|524288|25|112|320|prefetch":{"memory":[20,10,68,4,10],"used":102,"ddr":480,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|64|524288|25|128|0|hbm":{"memory":[20,10,80,4,14],"used":114,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|64|524288|25|128|320|prefetch":{"memory":[20,10,84,4,10],"used":118,"ddr":384,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|64|524288|25|144|0|hbm":{"memory":[20,10,96,4,14],"used":130,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|64|524288|25|144|320|prefetch":{"memory":[20,10,100,4,10],"used":134,"ddr":288,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|64|524288|25|160|0|hbm":{"memory":[20,10,112,4,14],"used":146,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|64|524288|25|160|320|prefetch":{"memory":[20,10,116,4,10],"used":150,"ddr":192,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|64|524288|25|176|0|hbm":{"memory":[20,10,128,4,14],"used":162,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|64|524288|25|176|320|prefetch":{"memory":[20,10,132,4,10],"used":166,"ddr":96,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|64|524288|25|192|0|hbm":{"memory":[20,10,144,4,14],"used":178,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|64|524288|25|192|320|prefetch":{"memory":[20,10,148,4,10],"used":182,"ddr":0,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|64|524288|25|208|0|hbm":{"memory":[20,10,160,4,14],"used":194,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|64|524288|25|208|320|prefetch":{"memory":[20,10,164,4,10],"used":198,"ddr":0,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|64|131072|25|112|0|hbm":{"memory":[24,10,60,4,14],"used":98,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|64|131072|25|112|320|prefetch":{"memory":[24,10,66,4,8],"used":104,"ddr":400,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|64|131072|25|128|0|hbm":{"memory":[24,10,76,4,14],"used":114,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|64|131072|25|128|320|prefetch":{"memory":[24,10,82,4,8],"used":120,"ddr":320,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|64|131072|25|144|0|hbm":{"memory":[24,10,92,4,14],"used":130,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|64|131072|25|144|320|prefetch":{"memory":[24,10,98,4,8],"used":136,"ddr":240,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|64|131072|25|160|0|hbm":{"memory":[24,10,108,4,14],"used":146,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|64|131072|25|160|320|prefetch":{"memory":[24,10,114,4,8],"used":152,"ddr":160,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|64|131072|25|176|0|hbm":{"memory":[24,10,124,4,14],"used":162,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|64|131072|25|176|320|prefetch":{"memory":[24,10,130,4,8],"used":168,"ddr":80,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|64|131072|25|192|0|hbm":{"memory":[24,10,140,4,14],"used":178,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|64|131072|25|192|320|prefetch":{"memory":[24,10,146,4,8],"used":184,"ddr":0,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|64|131072|25|208|0|hbm":{"memory":[24,10,156,4,14],"used":194,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|64|131072|25|208|320|prefetch":{"memory":[24,10,162,4,8],"used":200,"ddr":0,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|64|524288|25|112|0|hbm":{"memory":[24,10,60,4,14],"used":98,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|64|524288|25|112|320|prefetch":{"memory":[24,10,64,4,10],"used":102,"ddr":480,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|64|524288|25|128|0|hbm":{"memory":[24,10,76,4,14],"used":114,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|64|524288|25|128|320|prefetch":{"memory":[24,10,80,4,10],"used":118,"ddr":384,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|64|524288|25|144|0|hbm":{"memory":[24,10,92,4,14],"used":130,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|64|524288|25|144|320|prefetch":{"memory":[24,10,96,4,10],"used":134,"ddr":288,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|64|524288|25|160|0|hbm":{"memory":[24,10,108,4,14],"used":146,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|64|524288|25|160|320|prefetch":{"memory":[24,10,112,4,10],"used":150,"ddr":192,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|64|524288|25|176|0|hbm":{"memory":[24,10,124,4,14],"used":162,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|64|524288|25|176|320|prefetch":{"memory":[24,10,128,4,10],"used":166,"ddr":96,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|64|524288|25|192|0|hbm":{"memory":[24,10,140,4,14],"used":178,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|64|524288|25|192|320|prefetch":{"memory":[24,10,144,4,10],"used":182,"ddr":0,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|64|524288|25|208|0|hbm":{"memory":[24,10,156,4,14],"used":194,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|64|524288|25|208|320|prefetch":{"memory":[24,10,160,4,10],"used":198,"ddr":0,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|128|131072|25|112|0|hbm":{"memory":[20,10,64,4,14],"used":98,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|128|131072|25|112|320|prefetch":{"memory":[20,10,70,4,8],"used":104,"ddr":400,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|128|131072|25|128|0|hbm":{"memory":[20,10,80,4,14],"used":114,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|128|131072|25|128|320|prefetch":{"memory":[20,10,86,4,8],"used":120,"ddr":320,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|128|131072|25|144|0|hbm":{"memory":[20,10,96,4,14],"used":130,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|128|131072|25|144|320|prefetch":{"memory":[20,10,102,4,8],"used":136,"ddr":240,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|128|131072|25|160|0|hbm":{"memory":[20,10,112,4,14],"used":146,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|128|131072|25|160|320|prefetch":{"memory":[20,10,118,4,8],"used":152,"ddr":160,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|128|131072|25|176|0|hbm":{"memory":[20,10,128,4,14],"used":162,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|128|131072|25|176|320|prefetch":{"memory":[20,10,134,4,8],"used":168,"ddr":80,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|128|131072|25|192|0|hbm":{"memory":[20,10,144,4,14],"used":178,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|128|131072|25|192|320|prefetch":{"memory":[20,10,150,4,8],"used":184,"ddr":0,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|128|131072|25|208|0|hbm":{"memory":[20,10,160,4,14],"used":194,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|128|131072|25|208|320|prefetch":{"memory":[20,10,166,4,8],"used":200,"ddr":0,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|128|524288|25|112|0|hbm":{"memory":[20,10,64,4,14],"used":98,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|128|524288|25|112|320|prefetch":{"memory":[20,10,68,4,10],"used":102,"ddr":480,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|128|524288|25|128|0|hbm":{"memory":[20,10,80,4,14],"used":114,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|128|524288|25|128|320|prefetch":{"memory":[20,10,84,4,10],"used":118,"ddr":384,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|128|524288|25|144|0|hbm":{"memory":[20,10,96,4,14],"used":130,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|128|524288|25|144|320|prefetch":{"memory":[20,10,100,4,10],"used":134,"ddr":288,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|128|524288|25|160|0|hbm":{"memory":[20,10,112,4,14],"used":146,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|128|524288|25|160|320|prefetch":{"memory":[20,10,116,4,10],"used":150,"ddr":192,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|128|524288|25|176|0|hbm":{"memory":[20,10,128,4,14],"used":162,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|128|524288|25|176|320|prefetch":{"memory":[20,10,132,4,10],"used":166,"ddr":96,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|128|524288|25|192|0|hbm":{"memory":[20,10,144,4,14],"used":178,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|128|524288|25|192|320|prefetch":{"memory":[20,10,148,4,10],"used":182,"ddr":0,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|128|524288|25|208|0|hbm":{"memory":[20,10,160,4,14],"used":194,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|128|524288|25|208|320|prefetch":{"memory":[20,10,164,4,10],"used":198,"ddr":0,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|128|131072|25|112|0|hbm":{"memory":[24,10,60,4,14],"used":98,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|128|131072|25|112|320|prefetch":{"memory":[24,10,66,4,8],"used":104,"ddr":400,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|128|131072|25|128|0|hbm":{"memory":[24,10,76,4,14],"used":114,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|128|131072|25|128|320|prefetch":{"memory":[24,10,82,4,8],"used":120,"ddr":320,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|128|131072|25|144|0|hbm":{"memory":[24,10,92,4,14],"used":130,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|128|131072|25|144|320|prefetch":{"memory":[24,10,98,4,8],"used":136,"ddr":240,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|128|131072|25|160|0|hbm":{"memory":[24,10,108,4,14],"used":146,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|128|131072|25|160|320|prefetch":{"memory":[24,10,114,4,8],"used":152,"ddr":160,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|128|131072|25|176|0|hbm":{"memory":[24,10,124,4,14],"used":162,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|128|131072|25|176|320|prefetch":{"memory":[24,10,130,4,8],"used":168,"ddr":80,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|128|131072|25|192|0|hbm":{"memory":[24,10,140,4,14],"used":178,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|128|131072|25|192|320|prefetch":{"memory":[24,10,146,4,8],"used":184,"ddr":0,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|128|131072|25|208|0|hbm":{"memory":[24,10,156,4,14],"used":194,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|128|131072|25|208|320|prefetch":{"memory":[24,10,162,4,8],"used":200,"ddr":0,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|128|524288|25|112|0|hbm":{"memory":[24,10,60,4,14],"used":98,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|128|524288|25|112|320|prefetch":{"memory":[24,10,64,4,10],"used":102,"ddr":480,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|128|524288|25|128|0|hbm":{"memory":[24,10,76,4,14],"used":114,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|128|524288|25|128|320|prefetch":{"memory":[24,10,80,4,10],"used":118,"ddr":384,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|128|524288|25|144|0|hbm":{"memory":[24,10,92,4,14],"used":130,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|128|524288|25|144|320|prefetch":{"memory":[24,10,96,4,10],"used":134,"ddr":288,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|128|524288|25|160|0|hbm":{"memory":[24,10,108,4,14],"used":146,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|128|524288|25|160|320|prefetch":{"memory":[24,10,112,4,10],"used":150,"ddr":192,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|128|524288|25|176|0|hbm":{"memory":[24,10,124,4,14],"used":162,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|128|524288|25|176|320|prefetch":{"memory":[24,10,128,4,10],"used":166,"ddr":96,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|128|524288|25|192|0|hbm":{"memory":[24,10,140,4,14],"used":178,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|128|524288|25|192|320|prefetch":{"memory":[24,10,144,4,10],"used":182,"ddr":0,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|128|524288|25|208|0|hbm":{"memory":[24,10,156,4,14],"used":194,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|128|524288|25|208|320|prefetch":{"memory":[24,10,160,4,10],"used":198,"ddr":0,"times":[10,4,2,1],"itl":17,"tpot":17}},"capacityLimits":{"384":{"sample_a|64|131072|25|112|320|prefetch":{"tps":4550,"status":"rerun","layout":[39,4,2,4,8,2],"detail":{"memory":[20,10,70,4,8],"used":104,"ddr":380,"times":[10,4,2,1],"itl":17,"tpot":17}},"sample_a|64|524288|25|112|320|prefetch":{"tps":4180,"status":"rerun","layout":[36,4,2,4,8,2],"detail":{"memory":[20,10,68,4,10],"used":102,"ddr":380,"times":[10,4,2,1],"itl":17,"tpot":17}},"sample_b|64|131072|25|112|320|prefetch":{"tps":4150,"status":"rerun","layout":[36,4,2,4,8,2],"detail":{"memory":[24,10,66,4,8],"used":104,"ddr":380,"times":[10,4,2,1],"itl":17,"tpot":17}},"sample_b|64|524288|25|112|320|prefetch":{"tps":3780,"status":"rerun","layout":[33,4,2,4,8,2],"detail":{"memory":[24,10,64,4,10],"used":102,"ddr":380,"times":[10,4,2,1],"itl":17,"tpot":17}},"sample_a|128|131072|25|112|320|prefetch":{"tps":4614,"status":"rerun","layout":[40,8,2,8,8,2],"detail":{"memory":[20,10,70,4,8],"used":104,"ddr":380,"times":[10,4,2,1],"itl":17,"tpot":17}},"sample_a|128|524288|25|112|320|prefetch":{"tps":4244,"status":"rerun","layout":[37,8,2,8,8,2],"detail":{"memory":[20,10,68,4,10],"used":102,"ddr":380,"times":[10,4,2,1],"itl":17,"tpot":17}},"sample_b|128|131072|25|112|320|prefetch":{"tps":4214,"status":"rerun","layout":[36,8,2,8,8,2],"detail":{"memory":[24,10,66,4,8],"used":104,"ddr":380,"times":[10,4,2,1],"itl":17,"tpot":17}},"sample_b|128|524288|25|112|320|prefetch":{"tps":3844,"status":"rerun","layout":[33,8,2,8,8,2],"detail":{"memory":[24,10,64,4,10],"used":102,"ddr":380,"times":[10,4,2,1],"itl":17,"tpot":17}}}},"isExample":true,"variantLabel":"示例方案 A","filePrefix":"example-a-","models":2,"sampledPoints":56,"runs":56,"plannedRuns":56,"alternateReport":{"d2":[{"model":"sample_a","prefetch":4.5067,"prefetch_mean":5.986592857142857,"prefetch_max":18.6335,"prefetch_ge5":6,"covered":14,"planned":14,"n":14},{"model":"sample_b","prefetch":4.8271,"prefetch_mean":6.620807142857143,"prefetch_max":20.7852,"prefetch_ge5":7,"covered":14,"planned":14,"n":14}],"downloads":{"d2":{"示例点表":"model,cards,kv,tpot,hbm,ddr,full,prefetch,prefetch_gain,prefetch_status\nsample_a,128,131072,25,112,320,4314,4954,14.8354,ok\nsample_a,128,131072,25,128,320,4970,5482,10.3018,ok\nsample_a,128,131072,25,144,320,5626,6010,6.8255,ok\nsample_a,128,131072,25,160,320,6282,6538,4.0751,ok\nsample_a,128,131072,25,176,320,6938,7000,0.8936,ok\nsample_a,128,131072,25,192,320,7000,7000,0.0,ok\nsample_a,128,131072,25,208,320,7000,7000,0.0,ok\nsample_a,128,524288,25,112,320,3864,4584,18.6335,ok\nsample_a,128,524288,25,128,320,4520,5096,12.7434,ok\nsample_a,128,524288,25,144,320,5176,5608,8.3462,ok\nsample_a,128,524288,25,160,320,5832,6120,4.9383,ok\nsample_a,128,524288,25,176,320,6488,6632,2.2195,ok\nsample_a,128,524288,25,192,320,7000,7000,0.0,ok\nsample_a,128,524288,25,208,320,7000,7000,0.0,ok\nsample_b,128,131072,25,112,320,3914,4554,16.3516,ok\nsample_b,128,131072,25,128,320,4570,5082,11.2035,ok\nsample_b,128,131072,25,144,320,5226,5610,7.3479,ok\nsample_b,128,131072,25,160,320,5882,6138,4.3523,ok\nsample_b,128,131072,25,176,320,6538,6666,1.9578,ok\nsample_b,128,131072,25,192,320,7000,7000,0.0,ok\nsample_b,128,131072,25,208,320,7000,7000,0.0,ok\nsample_b,128,524288,25,112,320,3464,4184,20.7852,ok\nsample_b,128,524288,25,128,320,4120,4696,13.9806,ok\nsample_b,128,524288,25,144,320,4776,5208,9.0452,ok\nsample_b,128,524288,25,160,320,5432,5720,5.3019,ok\nsample_b,128,524288,25,176,320,6088,6232,2.3653,ok\nsample_b,128,524288,25,192,320,6744,6744,0.0,ok\nsample_b,128,524288,25,208,320,7000,7000,0.0,ok"},"d5":{"示例点表":"model,cards,kv,tpot,hbm,ddr,full,prefetch,prefetch_gain,prefetch_status\nsample_a,64,131072,25,112,320,4122,4890,18.6317,ok\nsample_a,64,131072,25,128,320,4778,5418,13.3947,ok\nsample_a,64,131072,25,144,320,5434,5946,9.4222,ok\nsample_a,64,131072,25,160,320,6090,6474,6.3054,ok\nsample_a,64,131072,25,176,320,6746,7000,3.7652,ok\nsample_a,64,131072,25,192,320,7000,7000,0.0,ok\nsample_a,64,131072,25,208,320,7000,7000,0.0,ok\nsample_a,64,524288,25,112,320,3672,4520,23.0937,ok\nsample_a,64,524288,25,128,320,4328,5032,16.2662,ok\nsample_a,64,524288,25,144,320,4984,5544,11.236,ok\nsample_a,64,524288,25,160,320,5640,6056,7.3759,ok\nsample_a,64,524288,25,176,320,6296,6568,4.3202,ok\nsample_a,64,524288,25,192,320,6952,7000,0.6904,ok\nsample_a,64,524288,25,208,320,7000,7000,0.0,ok\nsample_b,64,131072,25,112,320,3722,4490,20.6341,ok\nsample_b,64,131072,25,128,320,4378,5018,14.6185,ok\nsample_b,64,131072,25,144,320,5034,5546,10.1708,ok\nsample_b,64,131072,25,160,320,5690,6074,6.7487,ok\nsample_b,64,131072,25,176,320,6346,6602,4.034,ok\nsample_b,64,131072,25,192,320,7000,7000,0.0,ok\nsample_b,64,131072,25,208,320,7000,7000,0.0,ok\nsample_b,64,524288,25,112,320,3272,4120,25.9169,ok\nsample_b,64,524288,25,128,320,3928,4632,17.9226,ok\nsample_b,64,524288,25,144,320,4584,5144,12.2164,ok\nsample_b,64,524288,25,160,320,5240,5656,7.9389,ok\nsample_b,64,524288,25,176,320,5896,6168,4.6133,ok\nsample_b,64,524288,25,192,320,6552,6680,1.9536,ok\nsample_b,64,524288,25,208,320,7000,7000,0.0,ok\nsample_a,128,131072,25,112,320,4314,4954,14.8354,ok\nsample_a,128,131072,25,128,320,4970,5482,10.3018,ok\nsample_a,128,131072,25,144,320,5626,6010,6.8255,ok\nsample_a,128,131072,25,160,320,6282,6538,4.0751,ok\nsample_a,128,131072,25,176,320,6938,7000,0.8936,ok\nsample_a,128,131072,25,192,320,7000,7000,0.0,ok\nsample_a,128,131072,25,208,320,7000,7000,0.0,ok\nsample_a,128,524288,25,112,320,3864,4584,18.6335,ok\nsample_a,128,524288,25,128,320,4520,5096,12.7434,ok\nsample_a,128,524288,25,144,320,5176,5608,8.3462,ok\nsample_a,128,524288,25,160,320,5832,6120,4.9383,ok\nsample_a,128,524288,25,176,320,6488,6632,2.2195,ok\nsample_a,128,524288,25,192,320,7000,7000,0.0,ok\nsample_a,128,524288,25,208,320,7000,7000,0.0,ok\nsample_b,128,131072,25,112,320,3914,4554,16.3516,ok\nsample_b,128,131072,25,128,320,4570,5082,11.2035,ok\nsample_b,128,131072,25,144,320,5226,5610,7.3479,ok\nsample_b,128,131072,25,160,320,5882,6138,4.3523,ok\nsample_b,128,131072,25,176,320,6538,6666,1.9578,ok\nsample_b,128,131072,25,192,320,7000,7000,0.0,ok\nsample_b,128,131072,25,208,320,7000,7000,0.0,ok\nsample_b,128,524288,25,112,320,3464,4184,20.7852,ok\nsample_b,128,524288,25,128,320,4120,4696,13.9806,ok\nsample_b,128,524288,25,144,320,4776,5208,9.0452,ok\nsample_b,128,524288,25,160,320,5432,5720,5.3019,ok\nsample_b,128,524288,25,176,320,6088,6232,2.3653,ok\nsample_b,128,524288,25,192,320,6744,6744,0.0,ok\nsample_b,128,524288,25,208,320,7000,7000,0.0,ok"}},"capacityCoverage":{"160":{},"176":{},"192":{},"208":{}},"single64":{"d2":[{"model":"sample_a","prefetch":6.84065,"prefetch_mean":8.178685714285715,"prefetch_max":23.0937,"prefetch_ge5":8,"covered":14,"planned":14,"n":14},{"model":"sample_b","prefetch":7.3438,"prefetch_mean":9.054842857142857,"prefetch_max":25.9169,"prefetch_ge5":8,"covered":14,"planned":14,"n":14}],"downloads":{"d2":{"示例点表":"model,cards,kv,tpot,hbm,ddr,full,prefetch,prefetch_gain,prefetch_status\nsample_a,64,131072,25,112,320,4122,4890,18.6317,ok\nsample_a,64,131072,25,128,320,4778,5418,13.3947,ok\nsample_a,64,131072,25,144,320,5434,5946,9.4222,ok\nsample_a,64,131072,25,160,320,6090,6474,6.3054,ok\nsample_a,64,131072,25,176,320,6746,7000,3.7652,ok\nsample_a,64,131072,25,192,320,7000,7000,0.0,ok\nsample_a,64,131072,25,208,320,7000,7000,0.0,ok\nsample_a,64,524288,25,112,320,3672,4520,23.0937,ok\nsample_a,64,524288,25,128,320,4328,5032,16.2662,ok\nsample_a,64,524288,25,144,320,4984,5544,11.236,ok\nsample_a,64,524288,25,160,320,5640,6056,7.3759,ok\nsample_a,64,524288,25,176,320,6296,6568,4.3202,ok\nsample_a,64,524288,25,192,320,6952,7000,0.6904,ok\nsample_a,64,524288,25,208,320,7000,7000,0.0,ok\nsample_b,64,131072,25,112,320,3722,4490,20.6341,ok\nsample_b,64,131072,25,128,320,4378,5018,14.6185,ok\nsample_b,64,131072,25,144,320,5034,5546,10.1708,ok\nsample_b,64,131072,25,160,320,5690,6074,6.7487,ok\nsample_b,64,131072,25,176,320,6346,6602,4.034,ok\nsample_b,64,131072,25,192,320,7000,7000,0.0,ok\nsample_b,64,131072,25,208,320,7000,7000,0.0,ok\nsample_b,64,524288,25,112,320,3272,4120,25.9169,ok\nsample_b,64,524288,25,128,320,3928,4632,17.9226,ok\nsample_b,64,524288,25,144,320,4584,5144,12.2164,ok\nsample_b,64,524288,25,160,320,5240,5656,7.9389,ok\nsample_b,64,524288,25,176,320,5896,6168,4.6133,ok\nsample_b,64,524288,25,192,320,6552,6680,1.9536,ok\nsample_b,64,524288,25,208,320,7000,7000,0.0,ok"}},"capacityCoverage":{"160":{},"176":{},"192":{},"208":{}}},"points":{"d2":[{"model":"sample_a","cards":128,"kv":131072,"tpot":25,"hbm":112,"ddr":320,"full":4314,"prefetch":4954,"full_status":"ok","prefetch_status":"ok","prefetch_gain":14.8354},{"model":"sample_a","cards":128,"kv":131072,"tpot":25,"hbm":128,"ddr":320,"full":4970,"prefetch":5482,"full_status":"ok","prefetch_status":"ok","prefetch_gain":10.3018},{"model":"sample_a","cards":128,"kv":131072,"tpot":25,"hbm":144,"ddr":320,"full":5626,"prefetch":6010,"full_status":"ok","prefetch_status":"ok","prefetch_gain":6.8255},{"model":"sample_a","cards":128,"kv":131072,"tpot":25,"hbm":160,"ddr":320,"full":6282,"prefetch":6538,"full_status":"ok","prefetch_status":"ok","prefetch_gain":4.0751},{"model":"sample_a","cards":128,"kv":131072,"tpot":25,"hbm":176,"ddr":320,"full":6938,"prefetch":7000,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.8936},{"model":"sample_a","cards":128,"kv":131072,"tpot":25,"hbm":192,"ddr":320,"full":7000,"prefetch":7000,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.0},{"model":"sample_a","cards":128,"kv":131072,"tpot":25,"hbm":208,"ddr":320,"full":7000,"prefetch":7000,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.0},{"model":"sample_a","cards":128,"kv":524288,"tpot":25,"hbm":112,"ddr":320,"full":3864,"prefetch":4584,"full_status":"ok","prefetch_status":"ok","prefetch_gain":18.6335},{"model":"sample_a","cards":128,"kv":524288,"tpot":25,"hbm":128,"ddr":320,"full":4520,"prefetch":5096,"full_status":"ok","prefetch_status":"ok","prefetch_gain":12.7434},{"model":"sample_a","cards":128,"kv":524288,"tpot":25,"hbm":144,"ddr":320,"full":5176,"prefetch":5608,"full_status":"ok","prefetch_status":"ok","prefetch_gain":8.3462},{"model":"sample_a","cards":128,"kv":524288,"tpot":25,"hbm":160,"ddr":320,"full":5832,"prefetch":6120,"full_status":"ok","prefetch_status":"ok","prefetch_gain":4.9383},{"model":"sample_a","cards":128,"kv":524288,"tpot":25,"hbm":176,"ddr":320,"full":6488,"prefetch":6632,"full_status":"ok","prefetch_status":"ok","prefetch_gain":2.2195},{"model":"sample_a","cards":128,"kv":524288,"tpot":25,"hbm":192,"ddr":320,"full":7000,"prefetch":7000,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.0},{"model":"sample_a","cards":128,"kv":524288,"tpot":25,"hbm":208,"ddr":320,"full":7000,"prefetch":7000,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.0},{"model":"sample_b","cards":128,"kv":131072,"tpot":25,"hbm":112,"ddr":320,"full":3914,"prefetch":4554,"full_status":"ok","prefetch_status":"ok","prefetch_gain":16.3516},{"model":"sample_b","cards":128,"kv":131072,"tpot":25,"hbm":128,"ddr":320,"full":4570,"prefetch":5082,"full_status":"ok","prefetch_status":"ok","prefetch_gain":11.2035},{"model":"sample_b","cards":128,"kv":131072,"tpot":25,"hbm":144,"ddr":320,"full":5226,"prefetch":5610,"full_status":"ok","prefetch_status":"ok","prefetch_gain":7.3479},{"model":"sample_b","cards":128,"kv":131072,"tpot":25,"hbm":160,"ddr":320,"full":5882,"prefetch":6138,"full_status":"ok","prefetch_status":"ok","prefetch_gain":4.3523},{"model":"sample_b","cards":128,"kv":131072,"tpot":25,"hbm":176,"ddr":320,"full":6538,"prefetch":6666,"full_status":"ok","prefetch_status":"ok","prefetch_gain":1.9578},{"model":"sample_b","cards":128,"kv":131072,"tpot":25,"hbm":192,"ddr":320,"full":7000,"prefetch":7000,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.0},{"model":"sample_b","cards":128,"kv":131072,"tpot":25,"hbm":208,"ddr":320,"full":7000,"prefetch":7000,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.0},{"model":"sample_b","cards":128,"kv":524288,"tpot":25,"hbm":112,"ddr":320,"full":3464,"prefetch":4184,"full_status":"ok","prefetch_status":"ok","prefetch_gain":20.7852},{"model":"sample_b","cards":128,"kv":524288,"tpot":25,"hbm":128,"ddr":320,"full":4120,"prefetch":4696,"full_status":"ok","prefetch_status":"ok","prefetch_gain":13.9806},{"model":"sample_b","cards":128,"kv":524288,"tpot":25,"hbm":144,"ddr":320,"full":4776,"prefetch":5208,"full_status":"ok","prefetch_status":"ok","prefetch_gain":9.0452},{"model":"sample_b","cards":128,"kv":524288,"tpot":25,"hbm":160,"ddr":320,"full":5432,"prefetch":5720,"full_status":"ok","prefetch_status":"ok","prefetch_gain":5.3019},{"model":"sample_b","cards":128,"kv":524288,"tpot":25,"hbm":176,"ddr":320,"full":6088,"prefetch":6232,"full_status":"ok","prefetch_status":"ok","prefetch_gain":2.3653},{"model":"sample_b","cards":128,"kv":524288,"tpot":25,"hbm":192,"ddr":320,"full":6744,"prefetch":6744,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.0},{"model":"sample_b","cards":128,"kv":524288,"tpot":25,"hbm":208,"ddr":320,"full":7000,"prefetch":7000,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.0}],"d5":[{"model":"sample_a","cards":64,"kv":131072,"tpot":25,"hbm":112,"ddr":320,"full":4122,"prefetch":4890,"full_status":"ok","prefetch_status":"ok","prefetch_gain":18.6317},{"model":"sample_a","cards":64,"kv":131072,"tpot":25,"hbm":128,"ddr":320,"full":4778,"prefetch":5418,"full_status":"ok","prefetch_status":"ok","prefetch_gain":13.3947},{"model":"sample_a","cards":64,"kv":131072,"tpot":25,"hbm":144,"ddr":320,"full":5434,"prefetch":5946,"full_status":"ok","prefetch_status":"ok","prefetch_gain":9.4222},{"model":"sample_a","cards":64,"kv":131072,"tpot":25,"hbm":160,"ddr":320,"full":6090,"prefetch":6474,"full_status":"ok","prefetch_status":"ok","prefetch_gain":6.3054},{"model":"sample_a","cards":64,"kv":131072,"tpot":25,"hbm":176,"ddr":320,"full":6746,"prefetch":7000,"full_status":"ok","prefetch_status":"ok","prefetch_gain":3.7652},{"model":"sample_a","cards":64,"kv":131072,"tpot":25,"hbm":192,"ddr":320,"full":7000,"prefetch":7000,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.0},{"model":"sample_a","cards":64,"kv":131072,"tpot":25,"hbm":208,"ddr":320,"full":7000,"prefetch":7000,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.0},{"model":"sample_a","cards":64,"kv":524288,"tpot":25,"hbm":112,"ddr":320,"full":3672,"prefetch":4520,"full_status":"ok","prefetch_status":"ok","prefetch_gain":23.0937},{"model":"sample_a","cards":64,"kv":524288,"tpot":25,"hbm":128,"ddr":320,"full":4328,"prefetch":5032,"full_status":"ok","prefetch_status":"ok","prefetch_gain":16.2662},{"model":"sample_a","cards":64,"kv":524288,"tpot":25,"hbm":144,"ddr":320,"full":4984,"prefetch":5544,"full_status":"ok","prefetch_status":"ok","prefetch_gain":11.236},{"model":"sample_a","cards":64,"kv":524288,"tpot":25,"hbm":160,"ddr":320,"full":5640,"prefetch":6056,"full_status":"ok","prefetch_status":"ok","prefetch_gain":7.3759},{"model":"sample_a","cards":64,"kv":524288,"tpot":25,"hbm":176,"ddr":320,"full":6296,"prefetch":6568,"full_status":"ok","prefetch_status":"ok","prefetch_gain":4.3202},{"model":"sample_a","cards":64,"kv":524288,"tpot":25,"hbm":192,"ddr":320,"full":6952,"prefetch":7000,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.6904},{"model":"sample_a","cards":64,"kv":524288,"tpot":25,"hbm":208,"ddr":320,"full":7000,"prefetch":7000,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.0},{"model":"sample_b","cards":64,"kv":131072,"tpot":25,"hbm":112,"ddr":320,"full":3722,"prefetch":4490,"full_status":"ok","prefetch_status":"ok","prefetch_gain":20.6341},{"model":"sample_b","cards":64,"kv":131072,"tpot":25,"hbm":128,"ddr":320,"full":4378,"prefetch":5018,"full_status":"ok","prefetch_status":"ok","prefetch_gain":14.6185},{"model":"sample_b","cards":64,"kv":131072,"tpot":25,"hbm":144,"ddr":320,"full":5034,"prefetch":5546,"full_status":"ok","prefetch_status":"ok","prefetch_gain":10.1708},{"model":"sample_b","cards":64,"kv":131072,"tpot":25,"hbm":160,"ddr":320,"full":5690,"prefetch":6074,"full_status":"ok","prefetch_status":"ok","prefetch_gain":6.7487},{"model":"sample_b","cards":64,"kv":131072,"tpot":25,"hbm":176,"ddr":320,"full":6346,"prefetch":6602,"full_status":"ok","prefetch_status":"ok","prefetch_gain":4.034},{"model":"sample_b","cards":64,"kv":131072,"tpot":25,"hbm":192,"ddr":320,"full":7000,"prefetch":7000,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.0},{"model":"sample_b","cards":64,"kv":131072,"tpot":25,"hbm":208,"ddr":320,"full":7000,"prefetch":7000,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.0},{"model":"sample_b","cards":64,"kv":524288,"tpot":25,"hbm":112,"ddr":320,"full":3272,"prefetch":4120,"full_status":"ok","prefetch_status":"ok","prefetch_gain":25.9169},{"model":"sample_b","cards":64,"kv":524288,"tpot":25,"hbm":128,"ddr":320,"full":3928,"prefetch":4632,"full_status":"ok","prefetch_status":"ok","prefetch_gain":17.9226},{"model":"sample_b","cards":64,"kv":524288,"tpot":25,"hbm":144,"ddr":320,"full":4584,"prefetch":5144,"full_status":"ok","prefetch_status":"ok","prefetch_gain":12.2164},{"model":"sample_b","cards":64,"kv":524288,"tpot":25,"hbm":160,"ddr":320,"full":5240,"prefetch":5656,"full_status":"ok","prefetch_status":"ok","prefetch_gain":7.9389},{"model":"sample_b","cards":64,"kv":524288,"tpot":25,"hbm":176,"ddr":320,"full":5896,"prefetch":6168,"full_status":"ok","prefetch_status":"ok","prefetch_gain":4.6133},{"model":"sample_b","cards":64,"kv":524288,"tpot":25,"hbm":192,"ddr":320,"full":6552,"prefetch":6680,"full_status":"ok","prefetch_status":"ok","prefetch_gain":1.9536},{"model":"sample_b","cards":64,"kv":524288,"tpot":25,"hbm":208,"ddr":320,"full":7000,"prefetch":7000,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.0},{"model":"sample_a","cards":128,"kv":131072,"tpot":25,"hbm":112,"ddr":320,"full":4314,"prefetch":4954,"full_status":"ok","prefetch_status":"ok","prefetch_gain":14.8354},{"model":"sample_a","cards":128,"kv":131072,"tpot":25,"hbm":128,"ddr":320,"full":4970,"prefetch":5482,"full_status":"ok","prefetch_status":"ok","prefetch_gain":10.3018},{"model":"sample_a","cards":128,"kv":131072,"tpot":25,"hbm":144,"ddr":320,"full":5626,"prefetch":6010,"full_status":"ok","prefetch_status":"ok","prefetch_gain":6.8255},{"model":"sample_a","cards":128,"kv":131072,"tpot":25,"hbm":160,"ddr":320,"full":6282,"prefetch":6538,"full_status":"ok","prefetch_status":"ok","prefetch_gain":4.0751},{"model":"sample_a","cards":128,"kv":131072,"tpot":25,"hbm":176,"ddr":320,"full":6938,"prefetch":7000,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.8936},{"model":"sample_a","cards":128,"kv":131072,"tpot":25,"hbm":192,"ddr":320,"full":7000,"prefetch":7000,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.0},{"model":"sample_a","cards":128,"kv":131072,"tpot":25,"hbm":208,"ddr":320,"full":7000,"prefetch":7000,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.0},{"model":"sample_a","cards":128,"kv":524288,"tpot":25,"hbm":112,"ddr":320,"full":3864,"prefetch":4584,"full_status":"ok","prefetch_status":"ok","prefetch_gain":18.6335},{"model":"sample_a","cards":128,"kv":524288,"tpot":25,"hbm":128,"ddr":320,"full":4520,"prefetch":5096,"full_status":"ok","prefetch_status":"ok","prefetch_gain":12.7434},{"model":"sample_a","cards":128,"kv":524288,"tpot":25,"hbm":144,"ddr":320,"full":5176,"prefetch":5608,"full_status":"ok","prefetch_status":"ok","prefetch_gain":8.3462},{"model":"sample_a","cards":128,"kv":524288,"tpot":25,"hbm":160,"ddr":320,"full":5832,"prefetch":6120,"full_status":"ok","prefetch_status":"ok","prefetch_gain":4.9383},{"model":"sample_a","cards":128,"kv":524288,"tpot":25,"hbm":176,"ddr":320,"full":6488,"prefetch":6632,"full_status":"ok","prefetch_status":"ok","prefetch_gain":2.2195},{"model":"sample_a","cards":128,"kv":524288,"tpot":25,"hbm":192,"ddr":320,"full":7000,"prefetch":7000,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.0},{"model":"sample_a","cards":128,"kv":524288,"tpot":25,"hbm":208,"ddr":320,"full":7000,"prefetch":7000,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.0},{"model":"sample_b","cards":128,"kv":131072,"tpot":25,"hbm":112,"ddr":320,"full":3914,"prefetch":4554,"full_status":"ok","prefetch_status":"ok","prefetch_gain":16.3516},{"model":"sample_b","cards":128,"kv":131072,"tpot":25,"hbm":128,"ddr":320,"full":4570,"prefetch":5082,"full_status":"ok","prefetch_status":"ok","prefetch_gain":11.2035},{"model":"sample_b","cards":128,"kv":131072,"tpot":25,"hbm":144,"ddr":320,"full":5226,"prefetch":5610,"full_status":"ok","prefetch_status":"ok","prefetch_gain":7.3479},{"model":"sample_b","cards":128,"kv":131072,"tpot":25,"hbm":160,"ddr":320,"full":5882,"prefetch":6138,"full_status":"ok","prefetch_status":"ok","prefetch_gain":4.3523},{"model":"sample_b","cards":128,"kv":131072,"tpot":25,"hbm":176,"ddr":320,"full":6538,"prefetch":6666,"full_status":"ok","prefetch_status":"ok","prefetch_gain":1.9578},{"model":"sample_b","cards":128,"kv":131072,"tpot":25,"hbm":192,"ddr":320,"full":7000,"prefetch":7000,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.0},{"model":"sample_b","cards":128,"kv":131072,"tpot":25,"hbm":208,"ddr":320,"full":7000,"prefetch":7000,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.0},{"model":"sample_b","cards":128,"kv":524288,"tpot":25,"hbm":112,"ddr":320,"full":3464,"prefetch":4184,"full_status":"ok","prefetch_status":"ok","prefetch_gain":20.7852},{"model":"sample_b","cards":128,"kv":524288,"tpot":25,"hbm":128,"ddr":320,"full":4120,"prefetch":4696,"full_status":"ok","prefetch_status":"ok","prefetch_gain":13.9806},{"model":"sample_b","cards":128,"kv":524288,"tpot":25,"hbm":144,"ddr":320,"full":4776,"prefetch":5208,"full_status":"ok","prefetch_status":"ok","prefetch_gain":9.0452},{"model":"sample_b","cards":128,"kv":524288,"tpot":25,"hbm":160,"ddr":320,"full":5432,"prefetch":5720,"full_status":"ok","prefetch_status":"ok","prefetch_gain":5.3019},{"model":"sample_b","cards":128,"kv":524288,"tpot":25,"hbm":176,"ddr":320,"full":6088,"prefetch":6232,"full_status":"ok","prefetch_status":"ok","prefetch_gain":2.3653},{"model":"sample_b","cards":128,"kv":524288,"tpot":25,"hbm":192,"ddr":320,"full":6744,"prefetch":6744,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.0},{"model":"sample_b","cards":128,"kv":524288,"tpot":25,"hbm":208,"ddr":320,"full":7000,"prefetch":7000,"full_status":"ok","prefetch_status":"ok","prefetch_gain":0.0}]},"modelSettings":{"sample_a":{"displayName":"示例模型 A","layers":12,"denseLayers":12,"hidden":1536,"vocab":32000,"heads":8,"headDim":128,"attentionType":"示例注意力","layerCounts":{"Attention":12},"contexts":[131072,524288],"output":[256],"steps":[2],"acceptance":0.9,"quantization":{"计算":"FP16","通信":"FP16"}},"sample_b":{"displayName":"示例模型 B","layers":16,"denseLayers":16,"hidden":2048,"vocab":32000,"heads":12,"headDim":128,"attentionType":"示例注意力","layerCounts":{"Attention":16},"contexts":[131072,524288],"output":[256],"steps":[2],"acceptance":0.9,"quantization":{"计算":"FP16","通信":"FP16"}}},"workload":{"topology":"示例组网","cards":[64,128],"tpStrategy":"示例自动搜索","hbmRange":[112,128,144,160,176,192,208],"ddrBandwidth":[320],"ddrCapacity":[384,10240],"scenario":{"contexts":[131072,524288],"output":[256],"tpot":[25],"steps":[2],"acceptance":0.9},"prefetchReserveGib":0.25,"matrix":{"fp4_tflops":200,"fp8_tflops":100,"fp16_tflops":50,"efficiency":0.7},"vector":{"fp4_tflops":200,"fp8_tflops":100,"fp16_tflops":50,"efficiency":0.7},"interconnect":{"bandwidth":160,"latency":3,"efficiency":0.7},"hbm":{"bandwidth":900,"efficiency":0.75,"sparseEfficiency":0.6},"ddr":{"efficiency":0.65,"sparseEfficiency":0.5},"execution":{"timing_model":"示例计时模型","workers":1},"output":{"formats":["CSV"],"level":"摘要"}},"defaults":{"model":"sample_a","tpot":25,"ddr":320},"layouts":{"sample_a|64|131072|25|112|0|hbm":[34,4,2,4,8,2],"sample_a|64|131072|25|112|320|prefetch":[41,4,2,4,8,2],"sample_a|64|131072|25|128|0|hbm":[40,4,2,4,8,2],"sample_a|64|131072|25|128|320|prefetch":[45,4,2,4,8,2],"sample_a|64|131072|25|144|0|hbm":[45,4,2,4,8,2],"sample_a|64|131072|25|144|320|prefetch":[50,4,2,4,8,2],"sample_a|64|131072|25|160|0|hbm":[51,4,2,4,8,2],"sample_a|64|131072|25|160|320|prefetch":[54,4,2,4,8,2],"sample_a|64|131072|25|176|0|hbm":[56,4,2,4,8,2],"sample_a|64|131072|25|176|320|prefetch":[58,4,2,4,8,2],"sample_a|64|131072|25|192|0|hbm":[58,4,2,4,8,2],"sample_a|64|131072|25|192|320|prefetch":[58,4,2,4,8,2],"sample_a|64|131072|25|208|0|hbm":[58,4,2,4,8,2],"sample_a|64|131072|25|208|320|prefetch":[58,4,2,4,8,2],"sample_a|64|524288|25|112|0|hbm":[31,4,2,4,8,2],"sample_a|64|524288|25|112|320|prefetch":[38,4,2,4,8,2],"sample_a|64|524288|25|128|0|hbm":[36,4,2,4,8,2],"sample_a|64|524288|25|128|320|prefetch":[42,4,2,4,8,2],"sample_a|64|524288|25|144|0|hbm":[42,4,2,4,8,2],"sample_a|64|524288|25|144|320|prefetch":[46,4,2,4,8,2],"sample_a|64|524288|25|160|0|hbm":[47,4,2,4,8,2],"sample_a|64|524288|25|160|320|prefetch":[50,4,2,4,8,2],"sample_a|64|524288|25|176|0|hbm":[52,4,2,4,8,2],"sample_a|64|524288|25|176|320|prefetch":[55,4,2,4,8,2],"sample_a|64|524288|25|192|0|hbm":[58,4,2,4,8,2],"sample_a|64|524288|25|192|320|prefetch":[58,4,2,4,8,2],"sample_a|64|524288|25|208|0|hbm":[58,4,2,4,8,2],"sample_a|64|524288|25|208|320|prefetch":[58,4,2,4,8,2],"sample_b|64|131072|25|112|0|hbm":[31,4,2,4,8,2],"sample_b|64|131072|25|112|320|prefetch":[37,4,2,4,8,2],"sample_b|64|131072|25|128|0|hbm":[36,4,2,4,8,2],"sample_b|64|131072|25|128|320|prefetch":[42,4,2,4,8,2],"sample_b|64|131072|25|144|0|hbm":[42,4,2,4,8,2],"sample_b|64|131072|25|144|320|prefetch":[46,4,2,4,8,2],"sample_b|64|131072|25|160|0|hbm":[47,4,2,4,8,2],"sample_b|64|131072|25|160|320|prefetch":[51,4,2,4,8,2],"sample_b|64|131072|25|176|0|hbm":[53,4,2,4,8,2],"sample_b|64|131072|25|176|320|prefetch":[55,4,2,4,8,2],"sample_b|64|131072|25|192|0|hbm":[58,4,2,4,8,2],"sample_b|64|131072|25|192|320|prefetch":[58,4,2,4,8,2],"sample_b|64|131072|25|208|0|hbm":[58,4,2,4,8,2],"sample_b|64|131072|25|208|320|prefetch":[58,4,2,4,8,2],"sample_b|64|524288|25|112|0|hbm":[27,4,2,4,8,2],"sample_b|64|524288|25|112|320|prefetch":[34,4,2,4,8,2],"sample_b|64|524288|25|128|0|hbm":[33,4,2,4,8,2],"sample_b|64|524288|25|128|320|prefetch":[39,4,2,4,8,2],"sample_b|64|524288|25|144|0|hbm":[38,4,2,4,8,2],"sample_b|64|524288|25|144|320|prefetch":[43,4,2,4,8,2],"sample_b|64|524288|25|160|0|hbm":[44,4,2,4,8,2],"sample_b|64|524288|25|160|320|prefetch":[47,4,2,4,8,2],"sample_b|64|524288|25|176|0|hbm":[49,4,2,4,8,2],"sample_b|64|524288|25|176|320|prefetch":[51,4,2,4,8,2],"sample_b|64|524288|25|192|0|hbm":[55,4,2,4,8,2],"sample_b|64|524288|25|192|320|prefetch":[56,4,2,4,8,2],"sample_b|64|524288|25|208|0|hbm":[58,4,2,4,8,2],"sample_b|64|524288|25|208|320|prefetch":[58,4,2,4,8,2],"sample_a|128|131072|25|112|0|hbm":[36,8,2,8,8,2],"sample_a|128|131072|25|112|320|prefetch":[41,8,2,8,8,2],"sample_a|128|131072|25|128|0|hbm":[41,8,2,8,8,2],"sample_a|128|131072|25|128|320|prefetch":[46,8,2,8,8,2],"sample_a|128|131072|25|144|0|hbm":[47,8,2,8,8,2],"sample_a|128|131072|25|144|320|prefetch":[50,8,2,8,8,2],"sample_a|128|131072|25|160|0|hbm":[52,8,2,8,8,2],"sample_a|128|131072|25|160|320|prefetch":[54,8,2,8,8,2],"sample_a|128|131072|25|176|0|hbm":[58,8,2,8,8,2],"sample_a|128|131072|25|176|320|prefetch":[58,8,2,8,8,2],"sample_a|128|131072|25|192|0|hbm":[58,8,2,8,8,2],"sample_a|128|131072|25|192|320|prefetch":[58,8,2,8,8,2],"sample_a|128|131072|25|208|0|hbm":[58,8,2,8,8,2],"sample_a|128|131072|25|208|320|prefetch":[58,8,2,8,8,2],"sample_a|128|524288|25|112|0|hbm":[32,8,2,8,8,2],"sample_a|128|524288|25|112|320|prefetch":[38,8,2,8,8,2],"sample_a|128|524288|25|128|0|hbm":[38,8,2,8,8,2],"sample_a|128|524288|25|128|320|prefetch":[42,8,2,8,8,2],"sample_a|128|524288|25|144|0|hbm":[43,8,2,8,8,2],"sample_a|128|524288|25|144|320|prefetch":[47,8,2,8,8,2],"sample_a|128|524288|25|160|0|hbm":[49,8,2,8,8,2],"sample_a|128|524288|25|160|320|prefetch":[51,8,2,8,8,2],"sample_a|128|524288|25|176|0|hbm":[54,8,2,8,8,2],"sample_a|128|524288|25|176|320|prefetch":[55,8,2,8,8,2],"sample_a|128|524288|25|192|0|hbm":[58,8,2,8,8,2],"sample_a|128|524288|25|192|320|prefetch":[58,8,2,8,8,2],"sample_a|128|524288|25|208|0|hbm":[58,8,2,8,8,2],"sample_a|128|524288|25|208|320|prefetch":[58,8,2,8,8,2],"sample_b|128|131072|25|112|0|hbm":[33,8,2,8,8,2],"sample_b|128|131072|25|112|320|prefetch":[38,8,2,8,8,2],"sample_b|128|131072|25|128|0|hbm":[38,8,2,8,8,2],"sample_b|128|131072|25|128|320|prefetch":[42,8,2,8,8,2],"sample_b|128|131072|25|144|0|hbm":[44,8,2,8,8,2],"sample_b|128|131072|25|144|320|prefetch":[47,8,2,8,8,2],"sample_b|128|131072|25|160|0|hbm":[49,8,2,8,8,2],"sample_b|128|131072|25|160|320|prefetch":[51,8,2,8,8,2],"sample_b|128|131072|25|176|0|hbm":[54,8,2,8,8,2],"sample_b|128|131072|25|176|320|prefetch":[56,8,2,8,8,2],"sample_b|128|131072|25|192|0|hbm":[58,8,2,8,8,2],"sample_b|128|131072|25|192|320|prefetch":[58,8,2,8,8,2],"sample_b|128|131072|25|208|0|hbm":[58,8,2,8,8,2],"sample_b|128|131072|25|208|320|prefetch":[58,8,2,8,8,2],"sample_b|128|524288|25|112|0|hbm":[29,8,2,8,8,2],"sample_b|128|524288|25|112|320|prefetch":[35,8,2,8,8,2],"sample_b|128|524288|25|128|0|hbm":[34,8,2,8,8,2],"sample_b|128|524288|25|128|320|prefetch":[39,8,2,8,8,2],"sample_b|128|524288|25|144|0|hbm":[40,8,2,8,8,2],"sample_b|128|524288|25|144|320|prefetch":[43,8,2,8,8,2],"sample_b|128|524288|25|160|0|hbm":[45,8,2,8,8,2],"sample_b|128|524288|25|160|320|prefetch":[48,8,2,8,8,2],"sample_b|128|524288|25|176|0|hbm":[51,8,2,8,8,2],"sample_b|128|524288|25|176|320|prefetch":[52,8,2,8,8,2],"sample_b|128|524288|25|192|0|hbm":[56,8,2,8,8,2],"sample_b|128|524288|25|192|320|prefetch":[56,8,2,8,8,2],"sample_b|128|524288|25|208|0|hbm":[58,8,2,8,8,2],"sample_b|128|524288|25|208|320|prefetch":[58,8,2,8,8,2]},"pointDetails":{"sample_a|64|131072|25|112|0|hbm":{"memory":[20,10,64,4,14],"used":98,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|64|131072|25|112|320|prefetch":{"memory":[20,10,70,4,8],"used":104,"ddr":400,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|64|131072|25|128|0|hbm":{"memory":[20,10,80,4,14],"used":114,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|64|131072|25|128|320|prefetch":{"memory":[20,10,86,4,8],"used":120,"ddr":320,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|64|131072|25|144|0|hbm":{"memory":[20,10,96,4,14],"used":130,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|64|131072|25|144|320|prefetch":{"memory":[20,10,102,4,8],"used":136,"ddr":240,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|64|131072|25|160|0|hbm":{"memory":[20,10,112,4,14],"used":146,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|64|131072|25|160|320|prefetch":{"memory":[20,10,118,4,8],"used":152,"ddr":160,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|64|131072|25|176|0|hbm":{"memory":[20,10,128,4,14],"used":162,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|64|131072|25|176|320|prefetch":{"memory":[20,10,134,4,8],"used":168,"ddr":80,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|64|131072|25|192|0|hbm":{"memory":[20,10,144,4,14],"used":178,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|64|131072|25|192|320|prefetch":{"memory":[20,10,150,4,8],"used":184,"ddr":0,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|64|131072|25|208|0|hbm":{"memory":[20,10,160,4,14],"used":194,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|64|131072|25|208|320|prefetch":{"memory":[20,10,166,4,8],"used":200,"ddr":0,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|64|524288|25|112|0|hbm":{"memory":[20,10,64,4,14],"used":98,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|64|524288|25|112|320|prefetch":{"memory":[20,10,68,4,10],"used":102,"ddr":480,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|64|524288|25|128|0|hbm":{"memory":[20,10,80,4,14],"used":114,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|64|524288|25|128|320|prefetch":{"memory":[20,10,84,4,10],"used":118,"ddr":384,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|64|524288|25|144|0|hbm":{"memory":[20,10,96,4,14],"used":130,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|64|524288|25|144|320|prefetch":{"memory":[20,10,100,4,10],"used":134,"ddr":288,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|64|524288|25|160|0|hbm":{"memory":[20,10,112,4,14],"used":146,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|64|524288|25|160|320|prefetch":{"memory":[20,10,116,4,10],"used":150,"ddr":192,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|64|524288|25|176|0|hbm":{"memory":[20,10,128,4,14],"used":162,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|64|524288|25|176|320|prefetch":{"memory":[20,10,132,4,10],"used":166,"ddr":96,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|64|524288|25|192|0|hbm":{"memory":[20,10,144,4,14],"used":178,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|64|524288|25|192|320|prefetch":{"memory":[20,10,148,4,10],"used":182,"ddr":0,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|64|524288|25|208|0|hbm":{"memory":[20,10,160,4,14],"used":194,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|64|524288|25|208|320|prefetch":{"memory":[20,10,164,4,10],"used":198,"ddr":0,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|64|131072|25|112|0|hbm":{"memory":[24,10,60,4,14],"used":98,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|64|131072|25|112|320|prefetch":{"memory":[24,10,66,4,8],"used":104,"ddr":400,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|64|131072|25|128|0|hbm":{"memory":[24,10,76,4,14],"used":114,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|64|131072|25|128|320|prefetch":{"memory":[24,10,82,4,8],"used":120,"ddr":320,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|64|131072|25|144|0|hbm":{"memory":[24,10,92,4,14],"used":130,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|64|131072|25|144|320|prefetch":{"memory":[24,10,98,4,8],"used":136,"ddr":240,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|64|131072|25|160|0|hbm":{"memory":[24,10,108,4,14],"used":146,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|64|131072|25|160|320|prefetch":{"memory":[24,10,114,4,8],"used":152,"ddr":160,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|64|131072|25|176|0|hbm":{"memory":[24,10,124,4,14],"used":162,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|64|131072|25|176|320|prefetch":{"memory":[24,10,130,4,8],"used":168,"ddr":80,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|64|131072|25|192|0|hbm":{"memory":[24,10,140,4,14],"used":178,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|64|131072|25|192|320|prefetch":{"memory":[24,10,146,4,8],"used":184,"ddr":0,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|64|131072|25|208|0|hbm":{"memory":[24,10,156,4,14],"used":194,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|64|131072|25|208|320|prefetch":{"memory":[24,10,162,4,8],"used":200,"ddr":0,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|64|524288|25|112|0|hbm":{"memory":[24,10,60,4,14],"used":98,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|64|524288|25|112|320|prefetch":{"memory":[24,10,64,4,10],"used":102,"ddr":480,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|64|524288|25|128|0|hbm":{"memory":[24,10,76,4,14],"used":114,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|64|524288|25|128|320|prefetch":{"memory":[24,10,80,4,10],"used":118,"ddr":384,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|64|524288|25|144|0|hbm":{"memory":[24,10,92,4,14],"used":130,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|64|524288|25|144|320|prefetch":{"memory":[24,10,96,4,10],"used":134,"ddr":288,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|64|524288|25|160|0|hbm":{"memory":[24,10,108,4,14],"used":146,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|64|524288|25|160|320|prefetch":{"memory":[24,10,112,4,10],"used":150,"ddr":192,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|64|524288|25|176|0|hbm":{"memory":[24,10,124,4,14],"used":162,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|64|524288|25|176|320|prefetch":{"memory":[24,10,128,4,10],"used":166,"ddr":96,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|64|524288|25|192|0|hbm":{"memory":[24,10,140,4,14],"used":178,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|64|524288|25|192|320|prefetch":{"memory":[24,10,144,4,10],"used":182,"ddr":0,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|64|524288|25|208|0|hbm":{"memory":[24,10,156,4,14],"used":194,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|64|524288|25|208|320|prefetch":{"memory":[24,10,160,4,10],"used":198,"ddr":0,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|128|131072|25|112|0|hbm":{"memory":[20,10,64,4,14],"used":98,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|128|131072|25|112|320|prefetch":{"memory":[20,10,70,4,8],"used":104,"ddr":400,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|128|131072|25|128|0|hbm":{"memory":[20,10,80,4,14],"used":114,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|128|131072|25|128|320|prefetch":{"memory":[20,10,86,4,8],"used":120,"ddr":320,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|128|131072|25|144|0|hbm":{"memory":[20,10,96,4,14],"used":130,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|128|131072|25|144|320|prefetch":{"memory":[20,10,102,4,8],"used":136,"ddr":240,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|128|131072|25|160|0|hbm":{"memory":[20,10,112,4,14],"used":146,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|128|131072|25|160|320|prefetch":{"memory":[20,10,118,4,8],"used":152,"ddr":160,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|128|131072|25|176|0|hbm":{"memory":[20,10,128,4,14],"used":162,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|128|131072|25|176|320|prefetch":{"memory":[20,10,134,4,8],"used":168,"ddr":80,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|128|131072|25|192|0|hbm":{"memory":[20,10,144,4,14],"used":178,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|128|131072|25|192|320|prefetch":{"memory":[20,10,150,4,8],"used":184,"ddr":0,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|128|131072|25|208|0|hbm":{"memory":[20,10,160,4,14],"used":194,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|128|131072|25|208|320|prefetch":{"memory":[20,10,166,4,8],"used":200,"ddr":0,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|128|524288|25|112|0|hbm":{"memory":[20,10,64,4,14],"used":98,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|128|524288|25|112|320|prefetch":{"memory":[20,10,68,4,10],"used":102,"ddr":480,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|128|524288|25|128|0|hbm":{"memory":[20,10,80,4,14],"used":114,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|128|524288|25|128|320|prefetch":{"memory":[20,10,84,4,10],"used":118,"ddr":384,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|128|524288|25|144|0|hbm":{"memory":[20,10,96,4,14],"used":130,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|128|524288|25|144|320|prefetch":{"memory":[20,10,100,4,10],"used":134,"ddr":288,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|128|524288|25|160|0|hbm":{"memory":[20,10,112,4,14],"used":146,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|128|524288|25|160|320|prefetch":{"memory":[20,10,116,4,10],"used":150,"ddr":192,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|128|524288|25|176|0|hbm":{"memory":[20,10,128,4,14],"used":162,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|128|524288|25|176|320|prefetch":{"memory":[20,10,132,4,10],"used":166,"ddr":96,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|128|524288|25|192|0|hbm":{"memory":[20,10,144,4,14],"used":178,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|128|524288|25|192|320|prefetch":{"memory":[20,10,148,4,10],"used":182,"ddr":0,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_a|128|524288|25|208|0|hbm":{"memory":[20,10,160,4,14],"used":194,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_a|128|524288|25|208|320|prefetch":{"memory":[20,10,164,4,10],"used":198,"ddr":0,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|128|131072|25|112|0|hbm":{"memory":[24,10,60,4,14],"used":98,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|128|131072|25|112|320|prefetch":{"memory":[24,10,66,4,8],"used":104,"ddr":400,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|128|131072|25|128|0|hbm":{"memory":[24,10,76,4,14],"used":114,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|128|131072|25|128|320|prefetch":{"memory":[24,10,82,4,8],"used":120,"ddr":320,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|128|131072|25|144|0|hbm":{"memory":[24,10,92,4,14],"used":130,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|128|131072|25|144|320|prefetch":{"memory":[24,10,98,4,8],"used":136,"ddr":240,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|128|131072|25|160|0|hbm":{"memory":[24,10,108,4,14],"used":146,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|128|131072|25|160|320|prefetch":{"memory":[24,10,114,4,8],"used":152,"ddr":160,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|128|131072|25|176|0|hbm":{"memory":[24,10,124,4,14],"used":162,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|128|131072|25|176|320|prefetch":{"memory":[24,10,130,4,8],"used":168,"ddr":80,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|128|131072|25|192|0|hbm":{"memory":[24,10,140,4,14],"used":178,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|128|131072|25|192|320|prefetch":{"memory":[24,10,146,4,8],"used":184,"ddr":0,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|128|131072|25|208|0|hbm":{"memory":[24,10,156,4,14],"used":194,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|128|131072|25|208|320|prefetch":{"memory":[24,10,162,4,8],"used":200,"ddr":0,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|128|524288|25|112|0|hbm":{"memory":[24,10,60,4,14],"used":98,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|128|524288|25|112|320|prefetch":{"memory":[24,10,64,4,10],"used":102,"ddr":480,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|128|524288|25|128|0|hbm":{"memory":[24,10,76,4,14],"used":114,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|128|524288|25|128|320|prefetch":{"memory":[24,10,80,4,10],"used":118,"ddr":384,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|128|524288|25|144|0|hbm":{"memory":[24,10,92,4,14],"used":130,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|128|524288|25|144|320|prefetch":{"memory":[24,10,96,4,10],"used":134,"ddr":288,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|128|524288|25|160|0|hbm":{"memory":[24,10,108,4,14],"used":146,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|128|524288|25|160|320|prefetch":{"memory":[24,10,112,4,10],"used":150,"ddr":192,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|128|524288|25|176|0|hbm":{"memory":[24,10,124,4,14],"used":162,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|128|524288|25|176|320|prefetch":{"memory":[24,10,128,4,10],"used":166,"ddr":96,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|128|524288|25|192|0|hbm":{"memory":[24,10,140,4,14],"used":178,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|128|524288|25|192|320|prefetch":{"memory":[24,10,144,4,10],"used":182,"ddr":0,"times":[10,4,2,1],"itl":17,"tpot":17},"sample_b|128|524288|25|208|0|hbm":{"memory":[24,10,156,4,14],"used":194,"ddr":0,"times":[10,5,2,1],"itl":18,"tpot":18},"sample_b|128|524288|25|208|320|prefetch":{"memory":[24,10,160,4,10],"used":198,"ddr":0,"times":[10,4,2,1],"itl":17,"tpot":17}},"capacityLimits":{"384":{"sample_a|64|131072|25|112|320|prefetch":{"tps":4730,"status":"rerun","layout":[41,4,2,4,8,2],"detail":{"memory":[20,10,70,4,8],"used":104,"ddr":380,"times":[10,4,2,1],"itl":17,"tpot":17}},"sample_a|64|524288|25|112|320|prefetch":{"tps":4360,"status":"rerun","layout":[38,4,2,4,8,2],"detail":{"memory":[20,10,68,4,10],"used":102,"ddr":380,"times":[10,4,2,1],"itl":17,"tpot":17}},"sample_b|64|131072|25|112|320|prefetch":{"tps":4330,"status":"rerun","layout":[37,4,2,4,8,2],"detail":{"memory":[24,10,66,4,8],"used":104,"ddr":380,"times":[10,4,2,1],"itl":17,"tpot":17}},"sample_b|64|524288|25|112|320|prefetch":{"tps":3960,"status":"rerun","layout":[34,4,2,4,8,2],"detail":{"memory":[24,10,64,4,10],"used":102,"ddr":380,"times":[10,4,2,1],"itl":17,"tpot":17}},"sample_a|128|131072|25|112|320|prefetch":{"tps":4794,"status":"rerun","layout":[41,8,2,8,8,2],"detail":{"memory":[20,10,70,4,8],"used":104,"ddr":380,"times":[10,4,2,1],"itl":17,"tpot":17}},"sample_a|128|524288|25|112|320|prefetch":{"tps":4424,"status":"rerun","layout":[38,8,2,8,8,2],"detail":{"memory":[20,10,68,4,10],"used":102,"ddr":380,"times":[10,4,2,1],"itl":17,"tpot":17}},"sample_b|128|131072|25|112|320|prefetch":{"tps":4394,"status":"rerun","layout":[38,8,2,8,8,2],"detail":{"memory":[24,10,66,4,8],"used":104,"ddr":380,"times":[10,4,2,1],"itl":17,"tpot":17}},"sample_b|128|524288|25|112|320|prefetch":{"tps":4024,"status":"rerun","layout":[35,8,2,8,8,2],"detail":{"memory":[24,10,64,4,10],"used":102,"ddr":380,"times":[10,4,2,1],"itl":17,"tpot":17}}}},"isExample":true,"variantLabel":"示例方案 B","filePrefix":"example-b-","models":2,"sampledPoints":56,"runs":56,"plannedRuns":56}}</script>
+<script>
+const {alternateReport,...originalReport}=JSON.parse(document.querySelector('#data').textContent);
+let data=originalReport;
+const reportModes=[['default',originalReport.variantLabel],['alternate',alternateReport?.variantLabel]];
+const get=id=>document.getElementById(id);
+function buttons(id,items,value){
+ const group=get(id);group.value=String(value);
+ const signature=JSON.stringify(items);
+ if(group.dataset.items!==signature){
+  group.dataset.items=signature;group.replaceChildren();
+  for(const [v,name] of items){
+   const b=document.createElement('button');b.type='button';b.value=String(v);b.textContent=name;
+   b.onclick=()=>{group.value=b.value;group.dispatchEvent(new Event('change'))};group.append(b);
+  }
+ }
+ for(const b of group.children)b.setAttribute('aria-pressed',String(b.value===group.value));
+}
+const ns=v=>v===null||v===undefined?'缺少可行点':Number(v).toLocaleString('zh-CN',{maximumFractionDigits:2});
+const percent=v=>v===null||v===undefined?'缺少可行点':ns(v)+'%';
+const kv=x=>x>=1048576?ns(x/1048576)+'M':ns(x/1024)+'K';
+const label=x=>data.modelSettings[x]?.displayName||x;
+const modeNames={full:'全 HBM',prefetch:'KV卸载'};
+const lengthColors={131072:'#9057bb',524288:'#2877b8',1048576:'#0b8d74',2097152:'#c55d14'};
+const strokes={full:{dash:[2,5],sample:'dotted'},prefetch:{dash:[],sample:'solid'}};
+const choices=new Map();
+let choiceKey='', lengths=[];
+const axes=['model','cards','tpot','ddr'];
+const capacityCap=()=>Number(get('capacity-limit').value)||10240;
+const pointHint='指向曲线点查看读数，点击锁定对应容量和上下文的拆解。重合点可在逐点数据中选取。';
+const defaultCards=()=>data.single64?64:128;
+let cards=defaultCards();
+const singleData=()=>cards===64?data.single64:data;
+function limitedPoint(point){
+ const alternative=data.capacityLimits?.[capacityCap()]?.[pointKey(point,'prefetch')];
+ if(!alternative)return point;
+ return {...point,prefetch:alternative.tps,prefetch_status:alternative.status,
+  prefetch_gain:point.full>0&&alternative.tps!==null?100*(alternative.tps/point.full-1):null};
+}
+const gains=()=>(cards===64?data.points.d5.filter(row=>row.cards===64):data.points.d2).map(limitedPoint);
+
+function pointKey(point,mode){
+ return point&&[point.model,point.cards,point.kv,point.tpot,point.hbm,mode==='full'?0:point.ddr,mode==='full'?'hbm':'prefetch'].join('|');
+}
+function pointInfo(point,mode,field){
+ const key=pointKey(point,mode);
+ const alternative=mode==='prefetch'&&data.capacityLimits?.[capacityCap()]?.[key];
+ if(alternative)return alternative[field];
+ return (field==='detail'?data.pointDetails:data.layouts)[key];
+}
+function populate(target,columns,rows){
+ const table=typeof target==='string'?get(target):target;
+ const head=table.createTHead();
+ head.replaceChildren();
+ const tr=head.insertRow();
+ for(const name of columns){const cell=document.createElement('th');cell.scope='col';cell.textContent=name;tr.append(cell);}
+ const body=table.tBodies[0]||table.createTBody();
+ body.replaceChildren();
+ for(const values of rows){const row=body.insertRow();for(const value of values)row.insertCell().textContent=value;}
+}
+function showWorkloadSettings(){
+ const settings=Object.entries(data.modelSettings);
+ const w=data.workload||{},fmt=v=>v===null||v===undefined?'—':typeof v==='number'?ns(v):String(v),list=v=>Array.isArray(v)?v.join('／'):fmt(v),obj=v=>v&&typeof v==='object'?Object.entries(v).map(([k,x])=>k+'='+list(x)).join('；'):'—';
+ const topology=w.topology||'—';
+ populate('workload-hardware',['项目','设定'],[
+  ['部署与拓扑',topology],['部署卡数',list(w.cards)+' 卡'],['Attention／MoE 并行搜索',w.tpStrategy||'自动生成'],
+  ['节点内互联',obj({带宽:(w.interconnect?.bandwidth||0).toFixed(2)+' GB/s',延迟:(w.interconnect?.latency||0)+' μs',效率:w.interconnect?.efficiency})],
+  ['矩阵算力',obj({FP4:w.matrix?.fp4_tflops+' TFLOPS',FP8:w.matrix?.fp8_tflops+' TFLOPS',FP16:w.matrix?.fp16_tflops+' TFLOPS',效率:w.matrix?.efficiency})],
+  ['Vector 算力',obj({FP4:w.vector?.fp4_tflops+' TFLOPS',FP8:w.vector?.fp8_tflops+' TFLOPS',FP16:w.vector?.fp16_tflops+' TFLOPS',效率:w.vector?.efficiency})],
+  ['每卡 HBM','容量 '+list(w.hbmRange)+' GiB，带宽 '+fmt(w.hbm?.bandwidth)+' GB/s，效率 '+fmt(w.hbm?.efficiency)+'，稀疏效率 '+fmt(w.hbm?.sparseEfficiency)],
+  ['每卡 DDR','有效带宽 '+list(w.ddrBandwidth)+' GB/s，容量上限 '+list(w.ddrCapacity)+' GiB，带宽效率 '+fmt(w.ddr?.efficiency)+'，稀疏效率 '+fmt(w.ddr?.sparseEfficiency)],
+ ]);
+ populate('workload-models',['模型','层数／Dense 层／HC 倍数','隐藏维度／词表','注意力结构','层类型计数','Head／维度','查询与投影参数','Indexer 参数','压缩注意力','MoE 参数','MTP 草稿','KV 上下文','输出 token','MTP 步数／接受率'],settings.map(([model,row])=>[
+  label(model),[fmt(row.layers),fmt(row.denseLayers),fmt(row.hcMult)].join('／'),[fmt(row.hidden),fmt(row.vocab)].join('／'),row.attentionType||'—',obj(row.layerCounts),[fmt(row.heads),fmt(row.headDim)].join('／'),obj({qLora:row.qLoraRank,kvLora:row.kvLoraRank,qkNope:row.qkNopeHeadDim,qkRope:row.qkRopeHeadDim,v:row.vHeadDim,oLora:row.oLoraRank,oGroups:row.oGroups,query:row.queryProjectionMode}),obj({heads:row.indexerHeads,dim:row.indexerHeadDim,topk:row.indexerTopk,logits:row.indexerDtype,reduce:row.indexerScoreReduction,reduceDtype:row.indexerScoreReduceDtype,weightsDtype:row.indexerWeightsProjDtype}),obj({enabled:row.compressionEnabled,ratio:row.compressionRatio,window:row.compressionWindow}),obj({experts:row.experts,active:row.active,width:row.expertWidth,score:row.moeScoreFunc,route:row.moeRouteScale,shared:row.moeSharedExperts,correction:row.moeCorrection,normalize:row.moeNormalizeTopk}),obj({type:row.draftType,layers:row.draftLayers,attention:row.draftAttentionType,input:row.draftInputProjection}),row.contexts.map(kv).join('／'),row.output.map(fmt).join('／'),row.steps.join('／')+' 步／'+percent(row.acceptance*100)
+ ]));
+ const s=w.scenario||{};
+ populate('workload-load',['项目','设定'],[
+  ['Decode 上下文',list(s.contexts.map(kv))],['每请求输出',list(s.output)+' token'],['TPOT 约束',list(s.tpot)+' ms/token'],['MTP','步数 '+list(s.steps)+'，接受率 '+percent(s.acceptance*100)],['共享专家时间',s.sharedExpert?'计入':'不计入'],['LM Head 时间',s.lmHead?'计入':'不计入'],['HBM 扫描',list(w.hbmRange)+' GiB/卡'],['DDR 限容档位',list(w.ddrCapacity)+' GiB/卡'],['全 HBM 基线','各模型、卡数、KV、TPOT 独立建立'],['KV 卸载与预取','预取每卡预留 '+fmt(w.prefetchReserveGib)+' GiB HBM'],['寻优目标','自动搜索 Attention DP／TP、MoE DP／TP／EP 和每卡 batch，取满足容量与 TPOT 的最高单卡吞吐']
+ ]);
+ const models=settings.map(([model])=>model),quantKeys=[...new Set(settings.flatMap(([,row])=>Object.keys(row.quantization||{})))];
+ populate('workload-precision',['配置项',...models.map(label)],quantKeys.map(key=>[key,...settings.map(([,row])=>row.quantization?.[key]||'—')]));
+ const exec=w.execution||{},out=w.output||{},pref=w.prefetchOutput||{};
+ populate('workload-execution',['配置项','纯 HBM／统一输入','卸载加预取'],[
+  ['计时模型',exec.timing_model||'—',exec.timing_model||'—'],['进程／工作线程',(exec.multiprocessing?'多进程':'单进程')+'／'+fmt(exec.workers), (exec.multiprocessing?'多进程':'单进程')+'／'+fmt(exec.workers)],['输出格式',list(out.formats),list(pref.formats||out.formats)],['输出级别',out.level||'—',pref.level||'—'],['保存算子明细',out.persist_details===undefined?'—':(out.persist_details?'是':'否'),pref.persist_details===undefined?'—':(pref.persist_details?'是':'否')],['算子图',out.include_operator_graph?'包含':'不包含',pref.include_operator_graph?'包含':'不包含'],['预取配置','—',obj((w.prefetchConfig||[])[0]||{})]
+ ]);
+}
+function aggregateTable(result){
+ const ratio=(a,b)=>a+'/'+b;
+ return ['各模型收益统计 · 全部共同可比工况',['模型','KV卸载中位数','KV卸载均值','KV卸载最大值','KV卸载 ≥5%','已跑／计划','共同工况'],
+  result.d2.map(r=>[label(r.model),percent(r.prefetch),percent(r.prefetch_mean),percent(r.prefetch_max),r.prefetch_ge5,ratio(r.covered,r.planned),r.n])];
+}
+function median(values){
+ if(!values.length)return null;
+ values.sort((a,b)=>a-b);
+ const mid=Math.floor(values.length/2);
+ return values.length%2?values[mid]:(values[mid-1]+values[mid])/2;
+}
+function showConditionalMedians(panel){
+ const band=Number(get('ddr').value),cap=Number(get('tpot').value);
+ const paired=gains().filter(r=>r.ddr===band&&r.tpot===cap&&
+  lengths.some(length=>kv(length)===kv(r.kv))&&Number.isFinite(r.prefetch_gain));
+ const rows=singleData().d2.map(({model})=>{
+  const samples=paired.filter(r=>r.model===model);
+  return [label(model),percent(median(samples.map(r=>r.prefetch_gain))),samples.length];
+ });
+ const title=document.createElement('h3');
+ title.style.marginTop='18px';
+ title.textContent='当前条件的吞吐增幅中位数 · DDR '+band+' GB/s/卡 · TPOT ≤'+cap+' ms';
+
+ const wrap=document.createElement('div'),table=document.createElement('table');
+ wrap.className='scroll';table.id='conditional-medians';wrap.append(table);panel.append(title,wrap);
+ populate(table.id,['模型','KV卸载中位数','共同工况数'],rows);
+ for(const [index,row] of [...table.tBodies[0].rows].entries()){
+  const model=singleData().d2[index].model;
+  row.classList.toggle('selected',model===get('model').value);
+  const link=document.createElement('button');link.className='model-link';link.textContent=label(model);
+  if(model===get('model').value)link.setAttribute('aria-current','true');
+  link.onclick=()=>{get('model').value=model;filter();get('trend').scrollIntoView()};
+  row.cells[0].replaceChildren(link);
+ }
+}
+function cardComparison(){
+ const section=get('cards-section');
+ section.hidden=!data.single64||!!data.directStage;
+ get('section-nav').querySelector('[href="#cards-section"]').hidden=section.hidden;
+ if(section.hidden)return;
+ const options=data.points.d5.map(limitedPoint).filter(r=>r.model===get('model').value && r.tpot===Number(get('tpot').value) &&
+  r.ddr===Number(get('ddr').value) && lengths.includes(r.kv) && Number.isFinite(r.prefetch_gain));
+ const large=new Map(options.filter(r=>r.cards===128).map(r=>[[r.kv,r.hbm].join('|'),r]));
+ const pairs=options.filter(r=>r.cards===64 && large.has([r.kv,r.hbm].join('|')));
+ const hits64=pairs.filter(r=>r.prefetch_gain>=5).length;
+ const hits128=pairs.filter(r=>large.get([r.kv,r.hbm].join('|')).prefetch_gain>=5).length;
+ const n=pairs.length,rows=[],chart=get('pair-chart');chart.replaceChildren();
+ get('pair-heading').textContent=label(get('model').value)+' · 吞吐增幅 ≥5% 的共同工况占比';
+ for(const [count,hits] of [[64,hits64],[128,hits128]]){
+  const rate=n?100*hits/n:null;
+  const row=document.createElement('div'),track=document.createElement('span'),bar=document.createElement('i');
+  row.className='barrow';track.className='bar-track';bar.style.width=(rate??0)+'%';
+  track.append(bar);row.append(count+' 卡 · '+(n?percent(rate):'无共同工况'),track);chart.append(row);
+  rows.push([count+' 卡',hits,n,n?percent(rate):'—']);
+ }
+ populate('pair-table',['部署卡数','增幅 ≥5%','共同工况','达标占比'],rows);
+ const downloads=get('pair-downloads');downloads.replaceChildren();
+ if(capacityCap()<10240){
+  const csv=[['seq_len','hbm_gib','gain_64_pct','gain_128_pct'],...pairs.map(r=>[r.kv,r.hbm,r.prefetch_gain,large.get([r.kv,r.hbm].join('|')).prefetch_gain])].map(r=>r.join(',')).join('\n');
+  downloadButton(downloads,'下载当前容量档的对照点表','d5-ddr-'+capacityCap()+'.csv',csv);
+  return;
+ }
+ for(const [name,csv] of Object.entries(data.downloads.d5||{}))downloadButton(downloads,'下载全部工况减卡对照'+name,'d5-'+name+'.csv',csv);
+}
+function downloadButton(host,title,filename,csv){
+ const button=document.createElement('button');button.textContent=title;
+ button.onclick=()=>{const url=URL.createObjectURL(new Blob(['\uFEFF',csv],{type:'text/csv;charset=utf-8'}));
+  const prefix=data.filePrefix||'';
+  const link=document.createElement('a');link.href=url;link.download=prefix+filename;link.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
+ host.append(button,' ');
+}
+function filter(){
+ const capOptions=[[10240,'10 TiB/卡'],...Object.keys(data.capacityLimits||{}).map(cap=>[Number(cap),cap+' GiB/卡'])];
+ get('capacity-limit-box').hidden=capOptions.length===1;
+ const cap=capacityCap();
+ buttons('capacity-limit',capOptions,capOptions.some(([value])=>value===cap)?cap:10240);
+ let rows=gains();
+ for(const key of axes){
+  const group=get(key),old=group.value;
+  const values=key==='cards'?(data.single64?[64,128]:[128]):[...new Set(rows.map(r=>r[key]))].sort((a,b)=>typeof a==='number'?a-b:String(a).localeCompare(b));
+  const defaults=data.defaults||{};
+  const value=key==='cards'?cards:values.find(v=>String(v)===old)??(values.includes(defaults[key])?defaults[key]:values[0]);
+  buttons(key,values.map(v=>[v,key==='model'?label(v):key==='ddr'?v+' GB/s/卡':key==='tpot'?v+' ms':v+' 卡']),value);
+  rows=rows.filter(r=>String(r[key])===group.value);
+ }
+ const available=[...new Set(rows.map(r=>r.kv))].sort((a,b)=>a-b);
+ choiceKey=get('model').value+'|'+available.join(',');
+ lengths=choices.get(choiceKey)??available;
+ const inputs=get('kv');
+ // Keep the focused checkbox when the available KV lengths stay the same.
+ if(inputs.dataset.options!==available.join(',')){
+  inputs.dataset.options=available.join(',');inputs.replaceChildren();
+  for(const length of available){
+   const labelNode=document.createElement('label'),box=document.createElement('input');
+   box.type='checkbox';box.value=String(length);box.style.accentColor=lengthColors[length];
+   labelNode.append(box,kv(length));inputs.append(labelNode);
+  }
+ }
+ for(const box of inputs.querySelectorAll('input')){
+  box.checked=lengths.includes(Number(box.value));
+
+ }
+ const limited=capacityCap()<10240;
+ const scope=rows.filter(r=>lengths.includes(r.kv));
+ const pending=scope.filter(r=>['candidate','pending'].includes(r.prefetch_status)).length;
+ get('capacity-limit-caption').textContent=limited?
+  pending?pending+' 个工况待重新寻优，曲线在这些容量处留空。':'所选工况已完成 DDR 容量核对。':'';
+ get('heading').textContent=label(get('model').value)+' · '+cards+' 卡｜KV 长度与单卡吞吐';
+ get('comparison').replaceChildren();showConditionalMedians(get('comparison'));
+ trendChart.render(rows);
+ const baseline=get('retention-baseline'),baselines=Object.keys(singleData().capacityCoverage||{}).map(Number).sort((a,b)=>a-b);
+ const previous=Number(baseline.value)||192;
+ buttons(baseline.id,baselines.map(cap=>[cap,cap+' GiB/卡']),baselines.includes(previous)?previous:baselines[0]);
+ retentionChart.render(rows);
+ cardComparison();
+}
+function createChart(code,chartHost,dataHost){
+ const prefix=code==='d6'?'retention-':'';
+ for(const [template,host] of [['chart-template',chartHost],['data-template',dataHost]]){
+  const content=get(template).content.cloneNode(true);
+  for(const node of content.querySelectorAll('[id]'))node.id=prefix+node.id;
+  for(const attr of ['aria-describedby','aria-labelledby'])for(const node of content.querySelectorAll('['+attr+']'))
+   node.setAttribute(attr,node.getAttribute(attr).split(' ').map(id=>prefix+id).join(' '));
+  get(host).append(content);
+ }
+ const el=id=>get(prefix+id);
+ if(code==='d6'){
+  const strip=document.createElement('div');strip.id=prefix+'summary';
+  strip.className='scenario-strip';strip.setAttribute('role','group');
+  strip.setAttribute('aria-labelledby',prefix+'summary-title');
+  el('summary').parentElement.replaceWith(strip);
+  // Keep both canvases stationary as point readouts and layouts expand.
+  get('capacity-evidence').append(el('point'),el('point-layout'));
+ }
+ const modes=Object.keys(modeNames);
+ let selected=[],capacities=[],series=[],graph=null,activeIndex=-1,pinned=false,chartMetric='tps';
+ let detailCap=192,detailLength=null,ddrGraph=null;
+ function summary(){
+  if(code==='d1'){
+   const results=lengths.map(length=>{
+    const rows=selected.filter(r=>r.kv===length);
+    const paired=rows.filter(r=>Number.isFinite(r.prefetch_gain));
+    const peak=key=>paired.length?percent(Math.max(...paired.map(r=>r[key]))):'无可比点';
+    const parity=key=>{
+     if(!rows.length||paired.length!==rows.length)return '可比点不全';
+     const lastOutside=rows.findLastIndex(r=>Math.abs(r[key])>0.01);
+     return rows[lastOutside+1]?.hbm??'未持续持平';
+    };
+    return [kv(length),peak('prefetch_gain'),parity('prefetch_gain'),paired.length];
+   });
+   return [label(get('model').value)+' · DDR '+get('ddr').value+' GB/s/卡 · TPOT ≤'+get('tpot').value+' ms',
+    ['KV','KV卸载峰值','KV卸载持平 GiB/卡','共同工况'],results];
+  }
+  const baseline=Number(el('baseline').value);
+  const scenarios=[['减 16 GiB',baseline-16],['减 32 GiB',baseline-32],['减 64 GiB',baseline-64],['减半',baseline/2]];
+  const minimum=capacities.find(cap=>cap<=baseline && lengths.length>0 &&
+   lengths.every(length=>selected.some(r=>r.hbm===cap && r.kv===length && r.prefetch_retention>=100)));
+  const note=el('capacity-note');note.hidden=!lengths.length;
+  note.textContent=minimum===undefined?'所选上下文未找到全部保住原吞吐的已测容量档。':
+   '所选 '+lengths.length+' 档上下文均保住原吞吐的最低已测 HBM 为 '+minimum+' GiB/卡，每卡可减 '+(baseline-minimum)+' GiB。';
+  const conclusion=get('spec-conclusion');
+  if(minimum===undefined){
+   conclusion.textContent=lengths.length?note.textContent:'选择上下文长度后可查看最低已测 HBM。';
+  }else{
+   const points=selected.filter(r=>r.hbm===minimum);
+   const peak=Math.max(...points.map(r=>Number.isFinite(r.ddrUsed)?r.ddrUsed:NaN));
+   const peakText=Number.isFinite(peak)?'该容量下最高 DDR 实占 '+ns(peak)+' GiB/卡（'+points.filter(r=>r.ddrUsed===peak).map(r=>kv(r.kv)).join('、')+'）。':'该容量下 DDR 实占记录不全。';
+   conclusion.textContent='相对 '+baseline+' GiB/卡全 HBM，所选 '+lengths.length+' 种上下文均保住原吞吐：最低已测 HBM '+minimum+' GiB/卡，每卡可减 '+(baseline-minimum)+' GiB。'+peakText;
+  }
+  detailCap=minimum??(capacities.includes(baseline)?baseline:capacities[0]);
+  const stats=scenarios.map(([name,cap])=>{
+   const values=selected.filter(r=>r.hbm===cap && Number.isFinite(r.prefetch_retention));
+   const missed=values.filter(r=>r.prefetch_retention<100);
+   const passed=values.length-missed.length;
+   const missing=lengths.filter(k=>!values.some(r=>r.kv===k));
+   let message='请选择上下文长度';
+   if(values.length){
+    const contexts=missing.length?' 种可比上下文中，':' 种上下文中，';
+    message=values.length+contexts+passed+' 种保住原吞吐';
+    if(missed.length){
+     const failures=missed.map(r=>{
+      const rate=r.prefetch_retention.toFixed(3);
+      return kv(r.kv)+'（'+(rate==='100.000'?'低于 100':rate)+'%）';
+     });
+     message+='；未达标：'+failures.join('、');
+    }
+   }
+   if(missing.length)message=(values.length?message+'；':'')+'无可比数据：'+missing.map(kv).join('、');
+   return [name,cap,values.length?passed+' / '+values.length:'无可比点',message];
+  });
+  return [label(get('model').value)+' · '+cards+' 卡 · 各减容方案的吞吐达标情况',['减容方案','目标 HBM（GiB/卡）','达标 / 可比档数','上下文达标情况'],stats];
+ }
+ function render(rows){
+  const baseline=Number(el('baseline').value);
+
+  if(code==='d6'){
+   const reference=new Map(rows.filter(r=>r.hbm===baseline).map(r=>[r.kv,r.full]));
+   rows=rows.map(r=>{
+    const point={...r,ddrUsed:pointInfo(r,'prefetch','detail')?.ddr},denominator=reference.get(r.kv);
+    for(const mode of Object.keys(modeNames)){
+     point[mode+'_retention']=denominator>0&&Number.isFinite(r[mode])?(r[mode]/denominator)*100:null;
+    }
+    return point;
+   });
+  }
+  selected=rows.filter(r=>lengths.includes(r.kv)).sort((a,b)=>a.hbm-b.hbm||a.kv-b.kv);
+  capacities=[...new Set(selected.map(r=>r.hbm))];
+  chartMetric=code==='d6'?'retention':el('metric').value;
+  el('baseline-box').hidden=code!=='d6';
+  el('metric-box').hidden=code==='d6';
+  el('baseline-tag').hidden=code!=='d6'||!lengths.length;
+  el('baseline-caption').textContent=baseline+' GiB/卡全 HBM';
+  el('graph').setAttribute('aria-describedby',code==='d6'?'retention-baseline-tag retention-point':'point');
+  buttons(el('metric').id,[['gain','相对全 HBM 增幅'],['tps','单卡吞吐']],el('metric').value);
+  const plotted=chartMetric==='gain'?modes.filter(mode=>mode!=='full'):modes;
+  series=lengths.flatMap(length=>{
+   const byHbm=new Map(selected.filter(r=>r.kv===length).map(r=>[r.hbm,r]));
+   return plotted.map(mode=>({length,mode,points:capacities.map(cap=>byHbm.get(cap))}));
+  });
+  el('series-count').textContent=lengths.length+' 档 KV × '+plotted.length+' 种策略 = '+series.length+' 条曲线';
+  const legend=el('legend');legend.replaceChildren();
+  for(const length of lengths)addKey(legend,kv(length),lengthColors[length],'solid');
+  for(const mode of plotted)addKey(legend,modeNames[mode],'var(--text)',strokes[mode].sample);
+  el('chart-heading').textContent=chartMetric==='retention'?'各 HBM 容量的吞吐保留率':chartMetric==='gain'?'同档 HBM 下的单卡吞吐增幅':'不同 KV 长度下的单卡吞吐随 HBM 容量变化';
+  const [title,columns,stats]=summary();
+  el('summary-title').textContent=title;
+  if(code==='d6'){
+   const strip=el('summary');strip.replaceChildren();
+   for(const [name,cap,,message] of stats){
+    const index=capacities.indexOf(cap);
+    const item=document.createElement(index>=0?'button':'div');
+    const target=document.createElement('span'),result=document.createElement('strong');
+    target.textContent=name+' → '+cap+' GiB';
+    result.textContent=message;
+    item.className='scenario';item.append(target,result);strip.append(item);
+    if(index>=0){
+     item.type='button';item.title='在曲线上定位 '+cap+' GiB/卡';
+     item.onclick=()=>{pinned=true;showPoint(index)};
+    }
+   }
+  }else populate(el('summary'),columns,stats);
+  const gainColumns=['KV卸载增幅'];
+  populate(el('points'),['HBM（GiB/卡）','KV',...modes.map(m=>modeNames[m]),...(code==='d6'?['全 HBM 保留率','KV卸载保留率']:gainColumns)],
+   selected.map(r=>[r.hbm,kv(r.kv),...modes.map(m=>r[m+'_status']==='pending'?'待补跑':ns(r[m])),...(code==='d6'?modes.map(mode=>percent(r[mode+'_retention'])):[r.prefetch_status==='pending'?'待补跑':percent(r.prefetch_gain)])]));
+  for(const [i,tr] of [...el('points').tBodies[0].rows].entries()){
+   const r=selected[i],button=document.createElement('button');
+   button.textContent=kv(r.kv);button.title='查看此点的性能、显存和时间拆解';
+   button.onclick=()=>{if(code==='d6'){pinned=true;showPoint(capacities.indexOf(r.hbm),r.kv)}openDetails(r.hbm,r.kv)};
+   tr.cells[1].replaceChildren(button);
+  }
+  const downloads=el('downloads');downloads.replaceChildren();
+  const source=code==='d6'?'d6':'d2';
+  const files=code==='d6'||capacityCap()<10240?{
+   '选中工况点表':[
+    ['num_cards','model','seq_len','latency_constraint_ms','ddr_bandwidth_gb_s','ddr_capacity_gib','baseline_hbm_gib','hbm_gib','full_tps','kv_offload_tps','full_retention_pct','kv_offload_retention_pct','kv_offload_status'],
+    ...selected.map(r=>[r.cards,r.model,r.kv,r.tpot,r.ddr,capacityCap(),baseline||null,r.hbm,r.full,r.prefetch,r.full_retention,r.prefetch_retention,r.prefetch_status])
+   ].map(row=>row.join(',')).join('\n'),
+   '达标统计表':[columns,...stats].map(row=>row.join(',')).join('\n')
+  }:singleData().downloads[source];
+  for(const [name,csv] of Object.entries(files)){
+   const scope=code==='d6'?'当前条件':'各模型';
+   downloadButton(downloads,'下载 '+cards+' 卡'+scope+name,'cards'+cards+'-'+source+'-'+name+'.csv',csv);
+  }
+  el('empty').hidden=lengths.length>0;
+  el('graph').hidden=!lengths.length;
+  el('legend').hidden=!lengths.length;
+  activeIndex=-1;pinned=false;
+  el('point').classList.remove('active');el('point-layout').hidden=true;
+  el('point').textContent=lengths.length?pointHint:'';
+  graph=null;
+
+  if(!capacities.includes(detailCap))detailCap=capacities.includes(192)?192:capacities[0];
+  if(!lengths.includes(detailLength))detailLength=lengths[0];
+  if(code==='d1')showDetail(selected,detailCap);
+  if(code==='d6'){
+   get('capacity-evidence').hidden=!capacities.length;
+   const legend=get('ddr-legend');legend.replaceChildren();
+   for(const length of lengths)addKey(legend,kv(length),lengthColors[length],'solid');
+   showComparison();
+  }
+  draw();
+ }
+ function showComparison(){
+  if(!capacities.length)return;
+  const baseline=Number(el('baseline').value);
+  const metrics=(point,mode)=>{
+   const info=pointInfo(point,mode,'detail');
+   return [point?.[mode],info?.tpot,pointInfo(point,mode,'layout')?.[0],info?.ddr].map(v=>Number.isFinite(v)?ns(v):'—');
+  };
+  const table=get('two-points'),columns=['吞吐（tokens/s/卡）','实际 TPOT（ms）','每卡 batch','DDR 实占（GiB/卡）'];
+  const rows=lengths.map(length=>{
+   const findAt=cap=>selected.find(r=>r.kv===length && r.hbm===cap);
+   return [kv(length),...metrics(findAt(baseline),'full'),...metrics(findAt(detailCap),'prefetch')];
+  });
+  get('compare-heading').textContent='选点对比 · '+baseline+' GiB/卡全 HBM 与 '+detailCap+' GiB/卡 KV 卸载';
+  populate(table,['上下文',...columns,...columns],rows);
+  const groups=table.tHead.insertRow(0);
+  for(const [name,span] of [['',1],[baseline+' GiB/卡 · 全 HBM',4],[detailCap+' GiB/卡 · KV 卸载',4]]){
+   const th=document.createElement('th');th.colSpan=span;th.scope='colgroup';th.textContent=name;groups.append(th);
+  }
+ }
+ function addKey(container,name,color,style){
+  const item=document.createElement('span'),swatch=document.createElement('b');
+  swatch.style.borderColor=color;swatch.style.borderTopStyle=style;
+  item.append(swatch,name);container.append(item);
+ }
+ function valueOf(point,mode,metric=chartMetric){
+  if(!point)return null;
+  return metric==='ddr'?point.ddrUsed:point[metric==='retention'?mode+'_retention':metric==='gain'?mode+'_gain':mode];
+ }
+ function draw(){
+  graph=drawPlot(el('graph'),chartMetric,series);
+  if(code==='d6')ddrGraph=drawPlot(get('ddr-graph'),'ddr',series.filter(s=>s.mode==='prefetch'));
+ }
+ function drawPlot(canvas,metric,lines){
+  const r=canvas.getBoundingClientRect(),dpr=devicePixelRatio||1;
+  const indexToMark=code==='d6' && activeIndex<0?capacities.indexOf(detailCap):activeIndex;
+  if(!r.width||!capacities.length)return;
+  canvas.width=Math.round(r.width*dpr);canvas.height=Math.round(r.height*dpr);
+  const c=canvas.getContext('2d');c.scale(dpr,dpr);
+  const css=getComputedStyle(document.documentElement),ink=css.getPropertyValue('--muted');
+  const values=lines.flatMap(s=>s.points.map(p=>valueOf(p,s.mode,metric))).filter(Number.isFinite);
+  const retention=metric==='retention',compact=r.width<680;
+  const minValue=Math.min(100,...values),maxValue=Math.max(100,...values);
+  const padding=Math.max(2,(maxValue-minValue)*0.08);
+  const high=retention?maxValue+padding:Math.max(1,...values);
+  const low=retention?Math.max(0,minValue-padding):Math.min(0,...values);
+  const rough=(high-low)/5,unit=10**Math.floor(Math.log10(rough));
+  const step=([1,2,2.5,5,10].find(v=>v*unit>=rough)??10)*unit;
+  const ceiling=Math.ceil(high/step)*step,floor=Math.floor(low/step)*step;
+  const plot=el('plot-area');
+  if(metric!=='ddr')plot.classList.toggle('compact',compact);
+  const refColor=getComputedStyle(plot).getPropertyValue('--ref-line').trim();
+  const left=60,right=r.width-(code==='d6'&&!compact?214:18),top=25,bottom=r.height-41;
+  const x=i=>left+i*(right-left)/Math.max(1,capacities.length-1);
+  const y=v=>bottom-(v-floor)/(ceiling-floor)*(bottom-top);
+  c.font='12px system-ui';c.textBaseline='middle';c.fillStyle=ink;
+  for(let v=floor;v<=ceiling+step*1e-8;v+=step){
+   c.textAlign='right';c.fillText(ns(v)+(metric==='tps'||metric==='ddr'?'':'%'),left-7,y(v));
+   c.strokeStyle=css.getPropertyValue('--grid');c.beginPath();c.moveTo(left,y(v));c.lineTo(right,y(v));c.stroke();
+  }
+  c.textAlign='left';c.fillText(metric==='ddr'?'DDR 实占（GiB/卡）':metric==='tps'?'tokens/s/卡':metric==='gain'?'吞吐增幅':'吞吐保留率',left,10);
+  c.textAlign='center';
+  capacities.forEach((cap,i)=>{if(r.width>570||i%2===0)c.fillText(cap,x(i),bottom+15)});
+  c.fillText('每卡 HBM（GiB）',(left+right)/2,bottom+33);
+  if(retention){
+   const lineY=y(100);
+   plot.style.setProperty('--reference-y',Math.max(40,Math.min(r.height-40,lineY))+'px');
+   c.save();c.strokeStyle=refColor;c.lineWidth=2;c.setLineDash([8,5]);c.beginPath();
+   c.moveTo(left,lineY);c.lineTo(right,lineY);c.stroke();
+   if(!compact){
+    c.setLineDash([]);c.beginPath();c.moveTo(right,lineY);c.lineTo(r.width-188,lineY);c.stroke();
+   }
+   c.restore();
+  }
+  for(const {length,mode,points} of lines){
+   c.strokeStyle=lengthColors[length];c.fillStyle=lengthColors[length];
+   c.setLineDash(strokes[mode].dash);c.lineWidth=2;c.beginPath();
+   let joined=false;
+   points.forEach((point,i)=>{
+    const v=valueOf(point,mode,metric);
+    if(!Number.isFinite(v)){joined=false;return}
+    if(joined)c.lineTo(x(i),y(v));else c.moveTo(x(i),y(v));joined=true;
+   });
+   c.stroke();c.setLineDash([]);
+   points.forEach((point,i)=>{
+    const v=valueOf(point,mode,metric);if(!Number.isFinite(v))return;
+    const px=x(i),py=y(v);
+    if(mode==='full')c.fillRect(px-2,py-2,4,4);
+    else{c.beginPath();c.arc(px,py,2.5,0,2*Math.PI);c.fill()}
+   });
+  }
+  if(retention){
+   const index=capacities.indexOf(Number(el('baseline').value));
+   if(index>=0){
+    c.save();c.strokeStyle=refColor;c.lineWidth=3;c.fillStyle=css.getPropertyValue('--surface');
+    c.beginPath();c.arc(x(index),y(100),5.5,0,Math.PI*2);c.fill();c.stroke();c.restore();
+   }
+  }
+  if(indexToMark>=0){
+   const px=x(indexToMark);
+   c.fillStyle=css.getPropertyValue('--blue');c.globalAlpha=0.12;
+   c.fillRect(px-7,top,14,bottom-top);c.globalAlpha=1;
+   for(const {length,mode,points} of lines){
+    const value=valueOf(points[indexToMark],mode,metric);
+    if(!Number.isFinite(value))continue;
+    c.beginPath();c.arc(px,y(value),mode==='prefetch'?4:6,0,2*Math.PI);
+    c.fillStyle=css.getPropertyValue('--surface');c.fill();
+    c.strokeStyle=lengthColors[length];c.lineWidth=length===detailLength?3:1.5;c.stroke();
+   }
+   c.fillStyle=css.getPropertyValue('--blue');
+   c.fillRect(px-17,bottom+4,34,21);
+   c.fillStyle=css.getPropertyValue('--surface');c.textAlign='center';c.font='bold 12px system-ui';
+   c.fillText(capacities[indexToMark],px,bottom+15);
+  }
+  return {left,right,y};
+ }
+ function pointerIndex(e,axis){
+  const x=e.clientX-e.currentTarget.getBoundingClientRect().left;
+  const a=Math.max(0,Math.min(1,(x-axis.left)/(axis.right-axis.left)));
+  return Math.round(a*(capacities.length-1));
+ }
+ function showLayouts(i){
+  const rows=[];
+
+  for(const length of lengths){
+   const point=series.find(s=>s.length===length).points[i];
+   for(const mode of modes){
+    const config=pointInfo(point,mode,'layout');
+    const tpot=pointInfo(point,mode,'detail')?.tpot;
+    const missing=point?.[mode+'_status']==='pending'?'待完成':'—';
+    const [batch,attnDp,attnTp,moeDp,moeEp,moeTp]=config||[];
+    rows.push([kv(length),modeNames[mode],batch??missing,batch==null?missing:Math.round(batch*point.cards),
+     attnDp??missing,attnTp??missing,moeDp??missing,moeEp??missing,moeTp??missing,tpot==null?missing:ns(tpot)]);
+   }
+  }
+  el('layout-title').textContent=capacities[i]+' GiB/卡 · 寻优配置';
+  populate(el('layout-table'),['KV','策略','每卡 batch','总 batch','Attention DP','Attention TP','MoE DP','MoE EP','MoE TP','实际 TPOT（ms/token）'],rows);
+  el('point-layout').hidden=false;
+ }
+ function showPoint(i,length=detailLength){
+  activeIndex=i;
+  const cap=capacities[i],previousCap=detailCap;
+  if(i>=0){detailCap=cap;detailLength=lengths.includes(length)?length:lengths[0]}
+  el('point').classList.toggle('active',i>=0);
+  for(const [j,row] of [...el('points').tBodies[0].rows].entries())row.classList.toggle('selected',selected[j].hbm===cap&&selected[j].kv===length);
+  draw();
+  if(i<0){el('point').textContent=lengths.length?pointHint:'';el('point-layout').hidden=true;return}
+  if(previousCap!==detailCap && code==='d1')showDetail(selected,detailCap);
+  if(code==='d6')showComparison();
+  showLayouts(i);
+  const lines=lengths.map(length=>kv(length)+'　'+series.filter(s=>s.length===length).map(s=>{
+   const p=s.points[i],v=valueOf(p,s.mode);
+   return modeNames[s.mode]+' '+(p?.[s.mode+'_status']==='pending'?'待完成':chartMetric==='tps'?ns(v):percent(v));
+  }).join('　'));
+  el('point').textContent=[cap+' GiB/卡'+(pinned?' · 已锁定':''),...lines].join('\n');
+ }
+ function nearestLength(e,i,axis,metric){
+  const height=e.clientY-e.currentTarget.getBoundingClientRect().top;
+  let length=lengths[0],distance=Infinity;
+  for(const line of series){
+   if(metric==='ddr' && line.mode!=='prefetch')continue;
+   const v=valueOf(line.points[i],line.mode,metric);
+   if(!Number.isFinite(v))continue;
+   const delta=Math.abs(height-axis.y(v));
+   if(delta<distance){length=line.length;distance=delta}
+  }
+  return length;
+ }
+ const canvases=code==='d6'?[el('graph'),get('ddr-graph')]:[el('graph')];
+ for(const canvas of canvases){
+  const isDdr=canvas.id==='ddr-graph';
+  const axisFor=()=>isDdr?ddrGraph:graph;
+  canvas.addEventListener('pointermove',e=>{
+   const axis=axisFor();if(!axis||pinned)return;
+   const i=pointerIndex(e,axis),length=nearestLength(e,i,axis,isDdr?'ddr':chartMetric);if(i!==activeIndex||length!==detailLength)showPoint(i,length);
+  });
+  canvas.addEventListener('pointerleave',()=>{
+   if(!pinned&&activeIndex>=0)showPoint(-1);
+  });
+  canvas.addEventListener('click',e=>{
+   const axis=axisFor();if(!axis)return;
+   const i=pointerIndex(e,axis),length=nearestLength(e,i,axis,isDdr?'ddr':chartMetric);pinned=!(pinned&&activeIndex===i&&detailLength===length);showPoint(i,length);
+  });
+  canvas.addEventListener('keydown',e=>{
+   const axis=axisFor();if(!axis)return;
+   if(e.key==='Escape'){pinned=false;showPoint(-1);return}
+   if(!['ArrowLeft','ArrowRight'].includes(e.key))return;
+   e.preventDefault();pinned=true;
+   showPoint(Math.max(0,Math.min(capacities.length-1,(activeIndex<0 && code==='d6'?capacities.indexOf(detailCap):activeIndex)+(e.key==='ArrowLeft'?-1:1))));
+  });
+ }
+ el('baseline').addEventListener('change',filter);
+ el('metric').value='tps';
+ el('metric').addEventListener('change',filter);
+ new ResizeObserver(draw).observe(el('graph'));
+ return {render,draw,select(cap,length){const index=capacities.indexOf(cap);if(index>=0){pinned=true;showPoint(index,length)}}};
+}
+function openDetails(cap,length){trendChart.select(cap,length);get('diagnostics').scrollIntoView()}
+const memoryLabels=['权重','激活（推算）','驻留 KV','热点 KV 缓冲区','空闲（含预取预留）'];
+const timeLabels=['计算','访存','通信','算子启动时间'];
+const placementLabels=['HBM 实占','DDR 实占'];
+const placementColors=['#3e70a7','#915919'];
+const memoryColors=['#3e70a7','#bc8234','#177f70','#9373aa','var(--surface)'];
+const timeColors=['#3e70a7','#177f70','#bc8234','#9373aa'];
+let timeUnit='ms',detailRows=[],detailCapacity=192;
+
+function positionAnnotations(content){
+ const track=content.querySelector('.stack-track');
+ const width=track.clientWidth;
+ if(!width)return;
+ const overlay=content.querySelector('.stack-annotations');
+ const slots=[];
+ for(const item of overlay.children){
+  const label=item.querySelector('.stack-callout');
+  const line=item.querySelector('.stack-leader');
+  const widthPercent=Number(item.dataset.width);
+  const center=Math.min(width,Number(item.dataset.center)*width/100);
+  const fits=widthPercent*width/100>=55;
+  item.classList.toggle('inside',fits);
+  line.hidden=fits;
+  if(fits){
+   label.style.left=center+'px';label.style.top=(track.offsetHeight-18)/2+'px';
+   continue;
+  }
+  const labelWidth=Math.min(label.offsetWidth,width);
+  const left=Math.max(0,Math.min(center-labelWidth/2,width-labelWidth));
+  let lane=slots.findIndex(end=>end+7<=left);
+  if(lane<0)lane=slots.length;
+  slots[lane]=left+labelWidth;
+  const top=track.offsetHeight+5+lane*18;
+  label.style.left=left+labelWidth/2+'px';label.style.top=top+'px';
+  const dx=left+labelWidth/2-center,dy=top-track.offsetHeight;
+  line.style.left=center+'px';line.style.top=track.offsetHeight+'px';
+  line.style.width=Math.hypot(dx,dy)+'px';
+  line.style.transform='rotate('+Math.atan2(dy,dx)+'rad)';
+ }
+ content.style.setProperty('--callout-room',slots.length?(slots.length*18+6)+'px':'0px');
+ const tail=content.querySelector('.stack-tail');
+ if(tail)tail.style.left=width*Number(tail.dataset.end)/100+8+'px';
+}
+const breakdownResize=new ResizeObserver(entries=>{
+ for(const {target} of entries)positionAnnotations(target.parentElement);
+});
+function stacks(id,rows,labels,colors,max){
+ const host=get(id);
+ for(const track of host.querySelectorAll('.stack-track'))breakdownResize.unobserve(track);
+ host.replaceChildren();
+ const legend=document.createElement('div');legend.className='break-legend';
+ labels.forEach((label,index)=>{
+  const item=document.createElement('span'),dot=document.createElement('i');
+  dot.style.background=colors[index];
+  if(label==='空闲（含预取预留）')dot.className='free-space';
+  item.append(dot,label);legend.append(item);
+ });
+ host.append(legend);
+ let currentContext,group=host;
+ for(const {context,name,batch,values,shares,amounts,tail} of rows){
+  if(context!==currentContext){
+   const heading=document.createElement('div');heading.className='stack-context';
+   heading.style.borderColor=lengthColors[context];heading.textContent=kv(context);
+   if(id==='time-bars'){
+    group=document.createElement('div');group.className='time-group';host.append(group);
+   }
+   group.append(heading);currentContext=context;
+  }
+  const row=document.createElement('div'),track=document.createElement('div'),content=document.createElement('div');
+  const bar=document.createElement('div'),overlay=document.createElement('div');
+  const strategy=document.createElement('div'),batchLabel=document.createElement('span');
+  strategy.textContent=name;batchLabel.className='stack-batch';
+  batchLabel.textContent='每卡 batch '+(batch==null?'—':ns(batch));
+  row.className='stack-row';track.className='stack-track';content.className='stack-content';
+  bar.className='stack-bar';overlay.className='stack-annotations';
+  if(amounts){
+   const readings=document.createElement('div');readings.className='placement-values';
+   for(const [index,value] of amounts.entries()){
+    const amount=document.createElement('span');
+    amount.textContent=labels[index]+' '+ns(value)+' GiB'+(value===0?' · 0%':'');readings.append(amount);
+   }
+   content.append(readings);
+  }
+  let offset=0;
+  for(const [index,value] of values.entries()){
+   if(value<=0||!max)continue;
+   const width=100*value/max;
+   const share=shares[index],label=percent(share);
+   const part=document.createElement('span');
+   part.style.flexBasis=width+'%';part.style.background=colors[index];part.title=labels[index]+' · '+label;
+   if(labels[index]==='空闲（含预取预留）')part.className='free-space';
+   track.append(part);
+   const annotation=document.createElement('div'),leader=document.createElement('i'),reading=document.createElement('span');
+   annotation.className='stack-annotation';annotation.dataset.width=width;annotation.dataset.center=offset+width/2;
+   if(labels[index]==='空闲（含预取预留）')annotation.classList.add('free-label');
+   annotation.style.setProperty('--segment-color',labels[index]==='空闲（含预取预留）'?'var(--muted)':colors[index]);
+   leader.className='stack-leader';reading.className='stack-callout';
+   reading.textContent=label;reading.dataset.label=labels[index];reading.title=part.title;
+   annotation.append(leader,reading);overlay.append(annotation);
+   offset+=width;
+  }
+  bar.append(track,overlay);
+  if(tail){
+   const end=document.createElement('div'),tpot=document.createElement('strong');
+   bar.classList.add('has-tail');end.className='stack-tail';end.dataset.end=offset;
+   tpot.textContent='TPOT '+ns(tail.tpot)+' ms';
+   end.append(tpot,batchLabel);bar.append(end);
+  }else{
+   strategy.append(batchLabel);
+  }
+  content.append(bar);row.append(strategy,content);group.append(row);
+  positionAnnotations(bar);breakdownResize.observe(track);
+ }
+}
+function showDetail(selected=detailRows,detailCap=detailCapacity){
+ detailRows=selected;detailCapacity=detailCap;
+ const points=selected.filter(row=>row.hbm===detailCap);
+ get('detail-body').hidden=!points.length;
+ if(!points.length){get('detail-caption').textContent='请选择上下文长度。';return}
+ const point=points[0];
+ get('detail-caption').textContent=[label(point.model),point.cards+' 卡',point.hbm+' GiB HBM/卡',
+  'DDR '+point.ddr+' GB/s/卡','TPOT ≤'+point.tpot+' ms'].join(' · ');
+ const perf=[],memory=[],timing=[],memoryBars=[],placementBars=[],timeBars=[];
+ for(const point of points){
+  for(const [mode,name] of Object.entries(modeNames)){
+   const info=pointInfo(point,mode,'detail'),context=point.kv;
+   const strategy=mode==='prefetch'&&point.prefetch_status==='archived_best'?name+'（补搜后沿用存档配置）':name;
+   const prefix=[kv(context),strategy];
+   if(!info){perf.push([...prefix,point.prefetch_status==='pending'&&mode==='prefetch'?'待补跑':'无可行点','—','—']);continue}
+   const batch=pointInfo(point,mode,'layout')?.[0];
+   perf.push([...prefix,ns(point[mode]),ns(info.tpot),ns(batch)]);
+   const reserved=mode==='prefetch'?(data.workload?.prefetchReserveGib??0):0;
+   const allocation=info.memory;
+   const unreserved=Math.max(0,allocation[4]-reserved);
+   memoryBars.push({context,name,batch,values:allocation,shares:allocation.map(value=>100*value/point.hbm)});
+   const totalUsed=info.used+info.ddr;
+   const amounts=[info.used,info.ddr],shares=amounts.map(value=>totalUsed>0?100*value/totalUsed:0);
+   placementBars.push({context,name,batch,values:amounts,shares,amounts});
+   memory.push([...prefix,...allocation.map(ns),reserved.toFixed(2),ns(unreserved),ns(info.used),ns(info.ddr),
+    percent(totalUsed>0?shares[1]:null),percent(100*info.used/point.hbm),percent(100*info.ddr/capacityCap())]);
+   const totalTime=info.times.reduce((sum,value)=>sum+value,0);
+   const timeShares=info.times.map(value=>totalTime>0?100*value/totalTime:0);
+   const values=timeUnit==='ms'?info.times:timeShares;
+   timeBars.push({context,name,batch,values,shares:timeShares,tail:{tpot:info.tpot}});
+   timing.push([...prefix,...values.map(value=>timeUnit==='ms'?value.toFixed(3):percent(value)),ns(info.tpot)]);
+  }
+ }
+ populate('perf-table',['上下文','策略','单卡吞吐（tokens/s）','实际 TPOT（ms）','每卡 batch'],perf);
+ get('hbm-composition-title').textContent='HBM 容量拆解（'+point.hbm+' GiB/卡）';
+ stacks('memory-bars',memoryBars,memoryLabels,memoryColors,point.hbm);
+ const placementMax=Math.max(0,...placementBars.map(row=>row.amounts[0]+row.amounts[1]));
+ get('placement-scale').textContent='HBM 与 DDR 实占 · 统一刻度 0–'+ns(placementMax)+' GiB/卡';
+ stacks('placement-bars',placementBars,placementLabels,placementColors,placementMax);
+ const count=get('memory-bars').childElementCount+1;
+ get('memory-bars').closest('.memory-charts').style.setProperty('--memory-rows',count);
+ populate('memory-table',['上下文','策略',...memoryLabels,'其中：预取预留','其中：可自由分配','HBM 实占','DDR 实占','DDR 占总实占','HBM 容量利用率','DDR 容量利用率（'+get('capacity-limit').querySelector('[aria-pressed=true]').textContent+'）'],memory);
+ buttons('time-unit',[['ms','毫秒'],['share','占比']],timeUnit);
+ const timeMax=timeUnit==='share'?100:Math.max(0,...timeBars.map(({values})=>values.reduce((sum,value)=>sum+value,0)));
+ stacks('time-bars',timeBars,timeLabels,timeColors,timeMax);
+ populate('time-table',['上下文','策略',...timeLabels.map(label=>label+(timeUnit==='ms'?'（ms）':'（%）')),'实际 TPOT（ms）'],timing);
+}
+get('time-unit').addEventListener('change',()=>{timeUnit=get('time-unit').value;showDetail()});
+
+get('kv').addEventListener('change',()=>{
+ choices.set(choiceKey,[...get('kv').querySelectorAll('input:checked')].map(box=>Number(box.value)));
+ filter();
+});
+get('capacity-limit').addEventListener('change',filter);
+function renderReportMetadata(){
+ showWorkloadSettings();
+ get('d5-status').textContent=data.directStage?'64 卡 KV卸载结果待发布':'';
+ const scope=data.variantLabel||'当前数据';
+ get('coverage').textContent=scope+'，完成 '+data.runs+'/'+data.plannedRuns+' 个 run。'+
+  (data.runs<data.plannedRuns?'统计采用当前共同可比工况。':'');
+ get('kpis').replaceChildren();
+ get('archive-tables').replaceChildren();
+ const kpis=[['原始实验约束点',ns(data.sampledPoints)],['原始实验完成 run',ns(data.runs)+' / '+ns(data.plannedRuns)],['模型',ns(data.models)],['部署规模',ns(data.workload?.cards?.length)]];
+ for(const [name,value] of kpis){
+  const box=document.createElement('div');box.className='kpi';
+  const text=document.createElement('small');text.textContent=name;
+  const strong=document.createElement('strong');strong.textContent=value;
+  box.append(text,strong);get('kpis').append(box);
+ }
+ for(const [cards,result] of [[128,data],[64,data.single64]]){
+  if(!result)continue;
+  const title=document.createElement('h3'),wrap=document.createElement('div'),table=document.createElement('table');
+  title.textContent=cards+' 卡 · 原矩阵（DDR 上限 10 TiB/卡）';wrap.className='scroll';table.id='aggregate-'+cards;
+  wrap.append(table);get('archive-tables').append(title,wrap);
+  const [,columns,rows]=aggregateTable(result);populate(table.id,columns,rows);
+ }
+}
+if(alternateReport){
+ get('mtp-mode-box').hidden=false;
+ buttons('mtp-mode',reportModes,'default');
+ get('mtp-mode').addEventListener('change',()=>{
+  const mode=get('mtp-mode').value;
+  data=mode==='alternate'?alternateReport:originalReport;
+  if(!data.single64)cards=128;
+  buttons('mtp-mode',reportModes,mode);
+  renderReportMetadata();
+  filter();
+ });
+}
+get('example-notice').hidden=!originalReport.isExample;
+renderReportMetadata();
+for(const key of axes)get(key).addEventListener('change',()=>{
+ if(key==='cards'){
+  cards=Number(get('cards').value);
+  history.replaceState(null,'',cards===64?'#d1-64':'#d1');
+ }
+ filter();
+});
+get('theme').addEventListener('click',()=>{const doc=document.documentElement;doc.dataset.theme=doc.dataset.theme==='dark'?'light':'dark';trendChart.draw();retentionChart.draw()});
+get('methods-link').onclick=()=>{get('methods').open=true;get('methods').scrollIntoView();get('methods').querySelector('summary').focus({preventScroll:true})};
+const trendChart=createChart('d1','trend-chart','trend-data');
+const retentionChart=createChart('d6','retention-chart','retention-data');
+function openRoute(){
+ const match=location.hash.match(/^#(d1|d2|d5|d6)(-64)?$/);
+ cards=match&&match[1]!=='d5'?(match[2]?defaultCards():128):defaultCards();
+ filter();
+ if(match){
+  const target={d1:'trend',d2:'models-section',d5:'cards-section',d6:'capacity-section'}[match[1]];
+  if(match[1]==='d2')get(target).open=true;
+  if(match[1]!=='d1')requestAnimationFrame(()=>get(target).scrollIntoView());
+ }
+}
+get('section-nav').addEventListener('click',event=>{
+ const link=event.target.closest('a');
+ if(!link || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)return;
+ const section=get(link.hash.slice(1));event.preventDefault();
+ section.tabIndex=-1;section.focus({preventScroll:true});section.scrollIntoView();
+});
+window.addEventListener('hashchange',openRoute);
+openRoute();
+</script>
+</html>
