@@ -1,4 +1,4 @@
-# archify-markov
+# markov-drawing
 
 一个面向 Codex 的工程可视化与技术汇报插件（仓库 `markov-drawing`），内含 **5 个技能**，覆盖架构图、源码讲解、HTML 交互汇报、PPT 制作与 Codex 产出物二次精修。
 
@@ -31,10 +31,10 @@
 
 ```sh
 codex plugin marketplace add sdzcgaoxiang/markov-drawing
-codex plugin add archify-markov@markov
+codex plugin add markov-drawing@markov
 ```
 
-从 `0.1.0` 升级时，先刷新市场并安装新版，确认启用后用 `codex plugin remove markov-drawing@markov` 移除旧 ID。
+已安装 `archify-markov@markov` 的用户，先运行 `codex plugin marketplace upgrade markov` 刷新市场，再运行 `codex plugin add markov-drawing@markov` 安装。确认新插件可用后，可以运行 `codex plugin remove archify-markov@markov` 卸载旧插件。引用带 `archify-markov:` 前缀的技能时，将前缀同步更新为 `markov-drawing:`。
 
 更新市场用 `codex plugin marketplace upgrade markov`，然后重新安装插件以获取新版本。
 

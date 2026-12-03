@@ -1,12 +1,12 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
-  "name": "archify-markov",
-  "version": "0.2.2",
+  "name": "markov-drawing",
+  "version": "0.2.3",
   "description": "Explain source code, create interactive diagrams, produce technical presentations as editable PowerPoint or HTML slides, and polish Codex outputs.",
   "extensions": {
     "com.openai": {
       "interface": {
-        "displayName": "archify-markov",
+        "displayName": "markov-drawing",
         "shortDescription": "代码讲解、交互图、PPT/HTML 汇报与 Codex 输出精修",
         "category": "Productivity"
       }

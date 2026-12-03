@@ -5,7 +5,7 @@
   },
   "plugins": [
     {
-      "name": "archify-markov",
+      "name": "markov-drawing",
       "source": {
         "source": "local",
         "path": "./plugins/markov-drawing"
