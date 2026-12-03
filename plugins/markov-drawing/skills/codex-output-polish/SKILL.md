@@ -25,7 +25,7 @@ description: "Use when polishing, auditing, or upgrading outputs produced by Cod
 | :--- | :--- | :--- |
 | **① 业内标准工程术语** | `LRU`、`Tiling`、`Roofline`、`L0A/L0B/L0C`、`1F1B`、`OOM`、`NUMA`、`H2D/D2H`、`Kernel 启动开销` | **直接保留**，保持工程信息密度 |
 | **② 项目私有源码符号** | `CompactModelIR`、`estimate_compact_costs`、`formal-2.7-numa3` | **移出标题与主句**，留给源码锚点、附表或括号注释 |
-| **③ 自造压缩词 / 幼稚比喻** | 自造词：「模型方言」「局部绑定」「片段成本目录」「训练活跃量」<br>幼稚比喻：「备忘录」「切砖块」「矩阵口粮盒」「大管家」 | **全部清零**，改写为直白的工程语义 |
+| **③ 自造压缩词 / 幼稚比喻 / PPT 黑话** | 自造词：「模型方言」「局部绑定」「片段成本目录」「训练活跃量」<br>幼稚比喻：「备忘录」「切砖块」「矩阵口粮盒」「大管家」<br>营销/PPT 黑话：「破局方式」「赋能」「抓手」 | **全部清零**，改写为直白的工程语义（如「应对方式」「优化手段」） |
 
 ### 3. 结论先行 + 契约化扫读结构
 - **先给核心判断，再给展开证据**：报告/页面顶部必须有 3 秒可读的结论区（数据报告配数据驱动 KPI 卡片；文档配一句话结论 + 核心对照表；图谱配清晰视角引导）。
@@ -50,7 +50,7 @@ Codex 往往在 JSON/CLI/单测通过后即交付，但视觉与交互缺陷必�
 | Codex 产出物类型 | 读取专项参考 | 配套脚本 / 验证动作 |
 | :--- | :--- | :--- |
 | **Archify 架构 / 数据流多图套件** | [Archify 图谱精修规范](references/archify-atlas.md) | 运行 `scripts/audit_atlas.py` + `archify.mjs finalize` + `visual-check` 1440×900 截图目视复核 |
-| **交互式仿真数据 / 性能曲线 HTML 报告** | [数据报告 HTML 精修规范](references/data-report-html.md) | 改模板 → 跑原构建脚本（如 `build_report.py`）→ 无头 Chrome 多视图截图 + 零控制台报错校验 |
+| **交互式仿真数据 / 性能曲线 HTML 报告** | [数据报告 HTML 精修规范](references/data-report-html.md)（与 `markov-html-slide-skill` 联动：新建选模板走前者，对 Codex 既有产物精修或派生线性简报走本规范） | 改模板 → 跑原构建脚本（如 `build_report.py`）→ `node --check` 语法与映射校验 + 无头 Chrome 多视图截图 |
 | **Markdown 技术方案 / 分析 / 验收报告** | [Markdown 工程文档精修规范](references/markdown-report.md) | 核对数据表与结论一致性、清理源码腔与冗余过程日志、校验全部文件链接有效 |
 | **其他产出（SVG 图件 / 汇总表 / 索引）** | 直接遵循上方「五条通用精修铁律」 | 渲染导出为 PNG 肉眼复检版式与文字边界 |
 

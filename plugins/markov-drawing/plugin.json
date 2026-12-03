@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "archify-markov",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Explain source code, create interactive diagrams, produce technical presentations as editable PowerPoint or HTML slides, and polish Codex outputs.",
   "extensions": {
     "com.openai": {
