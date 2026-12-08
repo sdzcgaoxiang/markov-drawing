@@ -7,7 +7,7 @@ from pathlib import Path
 
 import asyncssh
 
-logging.basicConfig(level=logging.DEBUG)
+logging.basicConfig(level=logging.INFO)
 
 root = Path(sys.argv[1])
 client_key = asyncssh.generate_private_key("ssh-ed25519")
@@ -21,6 +21,12 @@ class Server(asyncssh.SSHServer):
 
     def validate_public_key(self, username, key):
         return username == "fixture" and key == client_key.convert_to_public()
+
+
+class FileServer(asyncssh.SFTPServer):
+    def exit(self):
+        # Native scp checks the subsystem exit status after the final file ACK.
+        self.channel.exit(0)
 
 
 async def respond(process):
@@ -38,7 +44,7 @@ async def respond(process):
 async def main():
     listener = await asyncssh.create_server(
         Server, "127.0.0.1", 0, server_host_keys=[host_key], process_factory=respond, allow_scp=True,
-        sftp_factory=lambda chan: asyncssh.SFTPServer(chan, chroot=str(root)),
+        sftp_factory=lambda chan: FileServer(chan, chroot=str(root)),
     )
     port = listener.get_port()
     (root / "known_hosts").write_bytes(f"[127.0.0.1]:{port} ".encode() + host_key.export_public_key())

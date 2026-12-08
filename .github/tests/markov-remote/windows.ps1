@@ -35,11 +35,6 @@ function Wait-Operation($op) {
     Wait-For { (Invoke-RestMethod "$base/api/ops/$($op.id)").op.status -notin @('queued','running') } 'operation'
     $result = Invoke-RestMethod "$base/api/ops/$($op.id)"
     $output = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($result.output))
-    if ($result.op.status -ne 'success' -and $op.kind -in @('upload', 'download')) {
-        $manifest = Get-Content "$env:MARKOV_SSH_DATA/runs/$($op.id)/manifest.json" -Raw | ConvertFrom-Json
-        $scpArgs = $manifest.args
-        & scp.exe -vvv @scpArgs 2>&1 | ForEach-Object { Write-Host $_ }
-    }
     Check ($result.op.status -eq 'success') "$($op.kind) failed (code $($result.op.code)): $output"
     $output
 }
