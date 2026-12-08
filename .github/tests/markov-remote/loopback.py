@@ -7,7 +7,7 @@ from pathlib import Path
 
 import asyncssh
 
-logging.basicConfig(level=logging.INFO)
+logging.basicConfig(level=logging.DEBUG)
 
 root = Path(sys.argv[1])
 client_key = asyncssh.generate_private_key("ssh-ed25519")
