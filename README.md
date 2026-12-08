@@ -1,10 +1,10 @@
 # markov-drawing
 
-一个面向 Codex 的工程可视化与技术汇报插件（仓库 `markov-drawing`），内含 **5 个技能**，覆盖架构图、源码讲解、HTML 交互汇报、PPT 制作与 Codex 产出物二次精修。
+本仓库提供 Codex 插件市场 `markov`。其中 `markov-remote` 用于 SSH 服务器管理，`markov-drawing` 包含 **5 个技能**，覆盖架构图、源码讲解、HTML 交互汇报、PPT 制作与 Codex 产出物二次精修。
 
 ---
 
-## 包含的技能与来源
+## markov-drawing 的技能与来源
 
 | 技能 | 定位与核心能力 | 来源 / 底座说明 |
 | :--- | :--- | :--- |
@@ -37,6 +37,19 @@ codex plugin add markov-drawing@markov
 已安装 `archify-markov@markov` 的用户，先运行 `codex plugin marketplace upgrade markov` 刷新市场，再运行 `codex plugin add markov-drawing@markov` 安装。确认新插件可用后，可以运行 `codex plugin remove archify-markov@markov` 卸载旧插件。引用带 `archify-markov:` 前缀的技能时，将前缀同步更新为 `markov-drawing:`。
 
 更新市场用 `codex plugin marketplace upgrade markov`，然后重新安装插件以获取新版本。
+
+---
+
+## markov-remote 服务器管理
+
+本地管理端支持 macOS，需安装 Xcode Command Line Tools、Node.js 22.13 或更高版本、npm 和 OpenSSH。已添加市场的用户可直接刷新并安装：
+
+```sh
+codex plugin marketplace upgrade markov
+codex plugin add markov-remote@markov
+```
+
+在 Codex 中调用 `markov-remote:markov-project-ssh`，例如“初始化服务器管理面板，打开网页让我添加 SSH 主机”。首次使用时，技能通过 `scripts/manage setup` 安装依赖。网页和 CLI 可共享同一个 SSH 终端，也可执行单次命令、上传下载文件并查看操作记录。新服务默认将记录保存到 `~/.markov-project-ssh/`。
 
 ---
 

@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+
+runtime=$(CDPATH= cd -- "$(dirname -- "$0")/runtime" && pwd)
+if [ "${1:-}" = setup ]; then
+  exec npm ci --prefix "$runtime" --no-fund --no-audit
+fi
+exec node "$runtime/manage.mjs" "$@"

@@ -1,0 +1,15 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "markov-remote",
+  "version": "0.1.0",
+  "description": "Manage SSH servers from a local macOS panel and CLI with shared persistent terminals, file transfers, and operation auditing.",
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "markov-remote",
+        "shortDescription": "SSH 服务器管理、共享终端、文件传输与操作审计",
+        "category": "Productivity"
+      }
+    }
+  }
+}

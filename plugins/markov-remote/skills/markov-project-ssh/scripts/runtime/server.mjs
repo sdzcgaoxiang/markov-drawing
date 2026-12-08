@@ -1,0 +1,605 @@
+import http from "node:http";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { spawn, execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
+import { pipeline } from "node:stream";
+import { createRiskAudit } from "./risk-audit.mjs";
+import { attachTerminals, serveTerminal } from "./terminal-server.mjs";
+
+const project = process.cwd();
+const root =
+  process.env.MARKOV_SSH_DATA || path.join(os.homedir(), ".markov-project-ssh");
+const port = Number(process.env.MARKOV_SSH_PORT || 47832);
+const origin = "http://127.0.0.1:" + port;
+fs.mkdirSync(path.join(root, "runs"), { recursive: true, mode: 0o700 });
+const auditFile = path.join(root, "audit.sqlite");
+const auditFd = fs.openSync(auditFile, "a", 0o600);
+try {
+  fs.fchmodSync(auditFd, 0o600);
+} finally {
+  fs.closeSync(auditFd);
+}
+const db = new DatabaseSync(auditFile);
+db.exec(`PRAGMA journal_mode=WAL;
+CREATE TABLE IF NOT EXISTS ops(id TEXT PRIMARY KEY,host TEXT,actor TEXT,kind TEXT,cmd TEXT,local TEXT,remote TEXT,task TEXT,status TEXT,start INTEGER,end INTEGER,code INTEGER);
+CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY,op TEXT,time INTEGER,actor TEXT,message TEXT);
+CREATE INDEX IF NOT EXISTS by_op ON events(op,id);`);
+for (const suffix of ["-wal", "-shm"]) {
+  try {
+    fs.chmodSync(auditFile + suffix, 0o600);
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+}
+db.exec(`CREATE TABLE IF NOT EXISTS password_hosts(host TEXT PRIMARY KEY, username TEXT);
+CREATE TABLE IF NOT EXISTS key_hosts(
+  host TEXT PRIMARY KEY, username TEXT NOT NULL, port TEXT NOT NULL, identityFile TEXT NOT NULL
+);`);
+db.exec(`CREATE TABLE IF NOT EXISTS host_list(host TEXT PRIMARY KEY, label TEXT NOT NULL DEFAULT '', removed INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS host_changes(host TEXT, action TEXT, label TEXT, time INTEGER);
+INSERT OR IGNORE INTO host_list(host) SELECT host FROM password_hosts;
+INSERT OR IGNORE INTO host_list(host) SELECT DISTINCT host FROM ops;`);
+const listHosts = () =>
+  db
+    .prepare("SELECT host,label FROM host_list WHERE removed=0 ORDER BY rowid")
+    .all();
+const helperSource = fileURLToPath(new URL("keychain.c", import.meta.url));
+const helper = path.join(root, "bin", "markov-ssh-keychain");
+fs.mkdirSync(path.dirname(helper), { recursive: true, mode: 0o700 });
+if (
+  !fs.existsSync(helper) ||
+  fs.statSync(helperSource).mtimeMs > fs.statSync(helper).mtimeMs
+) {
+  const tmp = helper + "." + process.pid;
+  execFileSync("/usr/bin/clang", [
+    "-Wno-deprecated-declarations",
+    "-framework",
+    "Security",
+    "-framework",
+    "CoreFoundation",
+    helperSource,
+    "-o",
+    tmp,
+  ]);
+  fs.renameSync(tmp, helper);
+}
+const accountFor = (host, username) => username + "@" + host;
+function hasPassword(host, username) {
+  if (!username) return false;
+  try {
+    execFileSync(helper, ["exists", accountFor(host, username)], {
+      stdio: "ignore",
+    });
+    return true;
+  } catch (error) {
+    if (error.status === 3) return false;
+    throw Error("无法访问本机登录钥匙串");
+  }
+}
+const profileFor = (host) =>
+  db.prepare("select username from password_hosts where host=?").get(host);
+const readKeyConfig = db.prepare("SELECT username, port, identityFile FROM key_hosts WHERE host=?");
+const saveKeyConfig = db.prepare(`INSERT INTO key_hosts VALUES (?, ?, ?, ?)
+  ON CONFLICT(host) DO UPDATE SET username=excluded.username, port=excluded.port,
+    identityFile=excluded.identityFile`);
+
+const jobs = new Map();
+const get = (id) => db.prepare("select * from ops where id=?").get(id);
+const all = () =>
+  db.prepare(`SELECT ops.*, EXISTS(
+    SELECT 1 FROM events WHERE events.op=ops.id AND events.message LIKE '高危指令 [%'
+  ) AS high_risk FROM ops ORDER BY start DESC, ops.rowid DESC`).all();
+const event = (id, actor, msg) =>
+  db
+    .prepare("insert into events(op,time,actor,message) values(?,?,?,?)")
+    .run(id, Date.now(), actor, msg);
+const riskAudit = createRiskAudit(db, event);
+const dir = (id) => path.join(root, "runs", id);
+function createOperation({ id, host, actor, kind, cmd = "", local = "", remote = "", task = "", status }) {
+  const run = dir(id);
+  fs.mkdirSync(run, { mode: 0o700 });
+  try {
+    fs.writeFileSync(path.join(run, "output.log"), "", { mode: 0o600 });
+    db.exec("BEGIN");
+    try {
+      db.prepare("insert into ops values(?,?,?,?,?,?,?,?,?,?,?,?)").run(
+        id, host, actor, kind, cmd, local, remote, task, status, Date.now(), null, null,
+      );
+      db.prepare("INSERT OR IGNORE INTO host_list(host) VALUES(?)").run(host);
+      event(id, actor, "submitted");
+      if (kind === "exec") riskAudit.check(id, actor, cmd);
+      if (status === "running") event(id, "system", "running");
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  } catch (error) {
+    fs.rmSync(run, { recursive: true });
+    throw error;
+  }
+}
+
+function finish(id, status, code = null) {
+  db.exec("BEGIN");
+  try {
+    db.prepare("update ops set status=?,end=?,code=? where id=?").run(
+      status,
+      Date.now(),
+      code,
+      id,
+    );
+    event(id, "system", status);
+    db.exec("COMMIT");
+  } catch (e) {
+    db.exec("ROLLBACK");
+    throw e;
+  }
+}
+function publicKeyOptions(config) {
+  if (!config) return [];
+  const opts = ["-o", "PreferredAuthentications=publickey"];
+  if (config.username) opts.push("-o", "User=" + config.username);
+  if (config.port) opts.push("-o", "Port=" + config.port);
+  if (config.identityFile) {
+    opts.push("-o", "IdentitiesOnly=yes", "-i", config.identityFile);
+  }
+  return opts;
+}
+
+function shellArgument(value) {
+  if (/^[\w@%+=:,./-]+$/.test(value)) return value;
+  return "'" + value.replaceAll("'", "'\\''") + "'";
+}
+
+function sshConnection(host) {
+  const profile = profileFor(host);
+  if (profile && !hasPassword(host, profile.username))
+    throw Error("请先在管理台填写 SSH 用户名和密码。");
+  const opts = profile
+    ? [
+        "-o",
+        "BatchMode=no",
+        "-o",
+        "PreferredAuthentications=password",
+        "-o",
+        "NumberOfPasswordPrompts=1",
+        "-o",
+        "StrictHostKeyChecking=accept-new",
+        "-o",
+        "User=" + profile.username,
+      ]
+    : ["-o", "BatchMode=yes", ...publicKeyOptions(readKeyConfig.get(host))];
+  opts.push("-o", "ConnectTimeout=8");
+  const env = profile
+    ? {
+        ...process.env,
+        SSH_ASKPASS_REQUIRE: "force",
+        SSH_ASKPASS: helper,
+        MARKOV_SSH_KEYCHAIN_ACCOUNT: accountFor(host, profile.username),
+      }
+    : process.env;
+  return { opts, env };
+}
+
+function launch(op) {
+  const { id, host, kind, cmd, local, remote } = op;
+  const { opts, env } = sshConnection(host);
+  const src = path.resolve(project, local || ".");
+  const dest = path.join(dir(id), "download");
+  const args =
+    kind === "exec"
+      ? [...opts, host, cmd]
+      : kind === "upload"
+        ? [...opts, "--", src, host + ":" + remote]
+        : [...opts, "--", host + ":" + remote, dest];
+  const program = kind === "exec" ? "ssh" : "scp";
+  fs.writeFileSync(
+    path.join(dir(id), "manifest.json"),
+    JSON.stringify(
+      {
+        id,
+        host,
+        kind,
+        program,
+        args,
+        download: kind === "download" ? dest : null,
+      },
+      null,
+      2,
+    ),
+  );
+  db.prepare("update ops set status='running' where id=?").run(id);
+  event(id, "system", "running");
+  const child = spawn(program, args, {
+    env,
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  jobs.set(id, child);
+  const log = path.join(dir(id), "output.log");
+  for (const stream of [child.stdout, child.stderr])
+    stream.on("data", (chunk) => fs.appendFileSync(log, chunk));
+  child.on("error", (err) => fs.appendFileSync(log, err.message + "\n"));
+  child.on("close", (code, signal) => {
+    jobs.delete(id);
+    const uncertain = signal || code === 255 || get(id).status === "cancelling";
+    finish(id, uncertain ? "unknown" : code === 0 ? "success" : "failed", code);
+  });
+}
+function start(op) {
+  try {
+    launch(op);
+  } catch (e) {
+    fs.appendFileSync(path.join(dir(op.id), "output.log"), e.message);
+    finish(op.id, "failed");
+  }
+}
+const server = http.createServer(async (req, res) => {
+  function send(x, status = 200) {
+    res.writeHead(status, {
+      "Content-Type": "application/json",
+      "Cache-Control": "no-store",
+    });
+    res.end(JSON.stringify(x));
+  }
+  try {
+    if (
+      req.headers.host !== new URL(origin).host ||
+      (req.headers.origin && req.headers.origin !== origin)
+    )
+      return send("invalid origin", 403);
+    const u = new URL(req.url, origin);
+    if (req.method === "GET" && u.pathname === "/") {
+      res.setHeader("Content-Type", "text/html; charset=utf-8");
+      res.setHeader("Cache-Control", "no-store");
+      res.setHeader("Content-Security-Policy",
+        "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+        "connect-src 'self' " + origin.replace("http:", "ws:") + "; frame-ancestors 'none'; base-uri 'none'");
+      res.end(fs.readFileSync(new URL("index.html", import.meta.url)));
+      return;
+    }
+    if (req.method === "GET" && u.pathname === "/terminal") {
+      const host = u.searchParams.get("host");
+      const url = new URL("/", origin);
+      if (validHost(host)) url.searchParams.set("host", host);
+      url.searchParams.set("mode", "persistent");
+      res.writeHead(302, { Location: url.pathname + url.search });
+      return res.end();
+    }
+    if (req.method === "GET") {
+      if (serveTerminal(res, u.pathname)) return;
+      const terminalResponse = terminals.route(req.method, u);
+      if (terminalResponse) return send(terminalResponse);
+    }
+    if (req.method === "GET" && u.pathname === "/api/hosts")
+      return send(listHosts());
+    if (req.method === "GET" && u.pathname === "/api/risk-audit") return send(riskAudit.get());
+    if (req.method === "GET" && u.pathname === "/api/ops") return send(all());
+    if (req.method === "GET" && u.pathname === "/api/target") {
+      const host = u.searchParams.get("host");
+      if (!validHost(host)) return send("invalid host", 400);
+      const profile = profileFor(host);
+      const username = profile?.username;
+      const keyConfig = profile ? null : readKeyConfig.get(host);
+      const keyOptions = publicKeyOptions(keyConfig);
+      const loginOptions = username ? ["-l", username] : keyOptions;
+      const cfg = execFileSync("ssh", ["-G", ...loginOptions, host], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+        timeout: 3000,
+      });
+      const lines = cfg.split("\n");
+      const target = Object.fromEntries(
+        lines
+          .filter((line) => /^(hostname|user|port) /.test(line))
+          .map((line) => line.split(" ")),
+      );
+      const identities = lines
+        .filter((line) => line.startsWith("identityfile "))
+        .map((line) => line.slice("identityfile ".length));
+      let command = ["ssh", ...keyOptions, host].map(shellArgument).join(" ");
+      if (profile) {
+        command = username
+          ? [
+              "ssh", "-p", target.port,
+              "-o", "PreferredAuthentications=password",
+              "-o", "PubkeyAuthentication=no",
+              "-l", username, host,
+            ].join(" ")
+          : null;
+      }
+      return send({
+        ...target,
+        user: username || keyConfig?.username || target.user,
+        port: keyConfig?.port || target.port,
+        command,
+        keyConfig: profile ? null : {
+          username: keyConfig?.username || "",
+          port: keyConfig?.port || "",
+          identityFile: keyConfig?.identityFile || "",
+        },
+        identityHint: identities.length === 1 ? identities[0] : null,
+      });
+    }
+    if (req.method === "GET" && u.pathname === "/api/password-hosts")
+      return send(
+        db
+          .prepare("select host,username from password_hosts order by rowid")
+          .all()
+          .map((row) => ({
+            ...row,
+            ready: hasPassword(row.host, row.username),
+          })),
+      );
+    let body = {};
+    if (req.method === "POST") {
+      if (req.headers["content-type"] !== "application/json")
+        return send("JSON required", 415);
+      const chunks = [];
+      let size = 0;
+      for await (const part of req) {
+        size += part.length;
+        if (size > 200000) return send("too large", 413);
+        chunks.push(part);
+      }
+      try {
+        body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      } catch {
+        return send("请求格式无效", 400);
+      }
+    }
+    if (req.method === "POST") {
+      const terminalResponse = terminals.route(req.method, u, body);
+      if (terminalResponse) return send(terminalResponse);
+    }
+    if (req.method === "POST" && u.pathname === "/api/risk-audit") return send(riskAudit.save(body));
+    if (req.method === "POST" && u.pathname === "/api/hosts") {
+      const { host, action, label } = body;
+      if (
+        !validHost(host) ||
+        !["add", "rename", "remove", "import"].includes(action)
+      )
+        return send("服务器操作无效", 400);
+      if (
+        action === "rename" &&
+        (typeof label !== "string" || !label.trim() || label.trim().length > 80)
+      )
+        return send("请输入 1 至 80 个字符的名称", 400);
+      db.exec("BEGIN");
+      try {
+        let result;
+        if (action === "import")
+          result = db
+            .prepare("INSERT OR IGNORE INTO host_list(host) VALUES (?)")
+            .run(host);
+        if (action === "add")
+          result = db
+            .prepare(
+              "INSERT INTO host_list(host) VALUES (?) ON CONFLICT(host) DO UPDATE SET removed=0 WHERE removed=1",
+            )
+            .run(host);
+        if (action === "rename")
+          result = db
+            .prepare("UPDATE host_list SET label=? WHERE host=? AND removed=0")
+            .run(label.trim(), host);
+        if (action === "remove")
+          result = db
+            .prepare(
+              "UPDATE host_list SET removed=1 WHERE host=? AND removed=0",
+            )
+            .run(host);
+        if (result.changes)
+          db.prepare("INSERT INTO host_changes VALUES(?,?,?,?)").run(
+            host,
+            action,
+            action === "rename" ? label.trim() : "",
+            Date.now(),
+          );
+        db.exec("COMMIT");
+      } catch (e) {
+        db.exec("ROLLBACK");
+        throw e;
+      }
+      return send(listHosts());
+    }
+    if (req.method === "POST" && u.pathname === "/api/login") {
+      const { host, username, password } = body;
+      if (
+        !validHost(host) ||
+        !profileFor(host) ||
+        typeof username !== "string" ||
+        !/^[-a-zA-Z0-9_.@]+$/.test(username) ||
+        typeof password !== "string" ||
+        !password.length ||
+        /[\x00\r\n]/.test(password)
+      )
+        return send("请填写有效的用户名与密码", 400);
+      const secret = Buffer.from(password, "utf8");
+      try {
+        execFileSync(helper, ["store", accountFor(host, username)], {
+          input: secret,
+          stdio: ["pipe", "ignore", "pipe"],
+        });
+      } catch {
+        return send("无法保存到本机登录钥匙串，请确认钥匙串已解锁。", 400);
+      } finally {
+        secret.fill(0);
+        delete body.password;
+      }
+      db.prepare("update password_hosts set username=? where host=?").run(
+        username,
+        host,
+      );
+      return send({ ready: true });
+    }
+    if (req.method === "POST" && u.pathname === "/api/key-config") {
+      const { host, username, port, identityFile } = body;
+      if (!validHost(host) || !activeHost.get(host) || profileFor(host)) {
+        return send("请选择支持公钥登录的服务器", 400);
+      }
+      if (
+        typeof username !== "string" || !/^[-a-zA-Z0-9_.@]{0,255}$/.test(username) ||
+        typeof port !== "string" ||
+        (port && (!/^\d{1,5}$/.test(port) || Number(port) < 1 || Number(port) > 65535)) ||
+        typeof identityFile !== "string" || identityFile.length > 4096 ||
+        /[\x00\r\n]/.test(identityFile)
+      ) {
+        return send("请填写有效的用户名、端口或私钥路径", 400);
+      }
+      const file = identityFile.startsWith("~/")
+        ? path.join(os.homedir(), identityFile.slice(2))
+        : identityFile;
+      if (file && (!path.isAbsolute(file) || !fs.statSync(file, { throwIfNoEntry: false })?.isFile())) {
+        return send("请填写存在的本机私钥文件路径", 400);
+      }
+      if (username || port || file) {
+        saveKeyConfig.run(host, username, port ? String(Number(port)) : "", file);
+      } else {
+        db.prepare("DELETE FROM key_hosts WHERE host=?").run(host);
+      }
+      return send({ saved: true });
+    }
+    const actor = body.actor === "agent" ? "agent" : "human";
+    if (req.method === "POST" && u.pathname === "/api/ops") {
+      const {
+        host,
+        kind = "exec",
+        cmd = "",
+        local = "",
+        remote = "",
+        task = "",
+        review = false,
+      } = body;
+      if (
+        !validHost(host) ||
+        ![cmd, local, remote, task].every(
+          (s) => typeof s === "string" && !s.includes("\0"),
+        ) ||
+        !["upload", "download", "exec"].includes(kind) ||
+        (kind === "exec"
+          ? !cmd.trim()
+          : !remote || (kind === "upload" && !local))
+      )
+        return send("请填写目标与操作内容", 400);
+      const id = randomUUID();
+      createOperation({ id, host, actor, kind, cmd, local, remote, task,
+        status: review ? "pending" : "queued",
+      });
+      if (!review) start(get(id));
+      return send(get(id), 201);
+    }
+    const match = u.pathname.match(
+      /^\/api\/ops\/([\da-f-]+)(?:\/(approve|cancel|transcript))?$/,
+    );
+    if (!match || !get(match[1])) return send("unknown operation", 404);
+    const [, id, action] = match,
+      op = get(id);
+    if (req.method === "GET" && action === "transcript" && op.kind === "terminal") {
+      const file = path.join(dir(id), "output.log");
+      const size = fs.statSync(file).size;
+      res.writeHead(200, {
+        "Content-Type": "application/octet-stream",
+        "Content-Disposition": 'attachment; filename="ssh-session-' + id + '.log"',
+        "Content-Length": size,
+        "Cache-Control": "no-store",
+      });
+      if (!size) return res.end();
+      pipeline(fs.createReadStream(file, { end: size - 1 }), res, () => {});
+      return;
+    }
+    if (req.method === "GET" && !action) {
+      const file = path.join(dir(id), "output.log"),
+        offset = Number(u.searchParams.get("offset") || 0);
+      if (!Number.isSafeInteger(offset) || offset < 0)
+        return send("invalid offset", 400);
+      const n = Math.min(65536, Math.max(0, fs.statSync(file).size - offset)),
+        buf = Buffer.alloc(n);
+      const fd = fs.openSync(file, "r");
+      try {
+        fs.readSync(fd, buf, 0, n, offset);
+      } finally {
+        fs.closeSync(fd);
+      }
+      return send({
+        op,
+        downloadPath: op.kind === "download" && op.status === "success" ? path.join(dir(id), "download") : null,
+        events: db
+          .prepare("select * from events where op=? order by id")
+          .all(id),
+        output: buf.toString("base64"),
+        next: offset + n,
+        more: offset + n < fs.statSync(file).size,
+      });
+    }
+    if (
+      req.method === "POST" &&
+      action === "approve" &&
+      op.status === "pending"
+    ) {
+      event(id, actor, "approved");
+      start(op);
+      return send(get(id));
+    }
+    if (
+      req.method === "POST" &&
+      action === "cancel" &&
+      ["pending", "running"].includes(op.status)
+    ) {
+      if (op.kind === "terminal") {
+        terminals.disconnect(id, actor);
+        return send(get(id));
+      }
+      event(id, actor, "cancel requested");
+      if (op.status === "pending") finish(id, "cancelled");
+      else {
+        db.prepare("update ops set status='cancelling' where id=?").run(id);
+        jobs.get(id)?.kill();
+      }
+      return send(get(id));
+    }
+    send("操作状态已变化", 409);
+  } catch (e) {
+    send(e.message, e.status || 400);
+  }
+});
+function validHost(host) {
+  return typeof host === "string" && /^[\w][\w.@-]*$/.test(host);
+}
+const activeHost = db.prepare("SELECT 1 FROM host_list WHERE host=? AND removed=0");
+const terminalAudit = {
+  start(id, host, actor, args) {
+    createOperation({ id, host, actor, kind: "terminal", status: "running" });
+    try {
+      fs.writeFileSync(path.join(dir(id), "manifest.json"),
+        JSON.stringify({ id, host, kind: "terminal", program: "ssh", args }, null, 2),
+        { mode: 0o600 });
+    } catch (error) {
+      finish(id, "failed");
+      throw error;
+    }
+  },
+  append(id, data) {
+    fs.appendFileSync(path.join(dir(id), "output.log"), data);
+  },
+  event,
+  risk: riskAudit.check,
+  cancelling(id) {
+    db.prepare("update ops set status='cancelling' where id=?").run(id);
+  },
+  finish,
+};
+const terminals = attachTerminals(server, origin,
+  (host) => validHost(host) && !!activeHost.get(host), sshConnection, terminalAudit);
+server.listen(port, "127.0.0.1", () => {
+  for (const op of db
+    .prepare(
+      "select id from ops where status in ('running','queued','cancelling')",
+    )
+    .all())
+    finish(op.id, "unknown");
+  console.log("Markov-project-ssh http://127.0.0.1:" + port);
+});

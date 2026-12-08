@@ -1,0 +1,583 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>Markov-project-ssh · 服务器管理</title>
+  <link rel="stylesheet" href="/terminal/xterm.css">
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f4f5f1;
+      color: #202b28;
+      font:
+        14px -apple-system,
+        BlinkMacSystemFont,
+        sans-serif;
+    }
+    header {
+      background: #182c29;
+      color: #fff;
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      padding: 20px 4vw;
+    }
+    header b {
+      font-size: 20px;
+      letter-spacing: -0.5px;
+    }
+    header span {
+      color: #b2d3c6;
+    }
+    main {
+      max-width: 1660px;
+      margin: auto;
+      padding: 34px 3vw;
+      display: grid;
+      grid-template-columns: minmax(170px, 235px) minmax(0, 1fr);
+      gap: 22px;
+    }
+    section,
+    aside {
+      min-width: 0;
+    }
+    h2 {
+      font-size: 19px;
+      margin: 0 0 16px;
+    }
+    label {
+      display: block;
+      color: #53645f;
+      font-size: 12px;
+      margin: 12px 0 4px;
+    }
+    input,
+    textarea,
+    select,
+    button {
+      font: inherit;
+      padding: 9px;
+      border: 1px solid #c5d1c8;
+      border-radius: 6px;
+      color: inherit;
+      background: #fff;
+      max-width: 100%;
+    }
+    input,
+    textarea {
+      width: 100%;
+    }
+    textarea,
+    code,
+    pre {
+      font-family: ui-monospace, monospace;
+    }
+    button {
+      cursor: pointer;
+    }
+    button:hover {
+      border-color: #377d67;
+    }
+    #sshLoginCommand {
+      margin-bottom: 12px;
+    }
+    #sshLoginCommand input {
+      font-family: ui-monospace, monospace;
+      min-width: 12em;
+    }
+    #modeControls {
+      margin: 14px 0;
+    }
+    #persistentScreen {
+      height: clamp(340px, 72dvh, 980px);
+      padding: 8px 12px;
+      background: #122320;
+    }
+    .terminal-mount {
+      height: 100%;
+      width: 100%;
+      overflow: hidden;
+    }
+    #terminalResizeHandle {
+      height: 16px;
+      display: grid;
+      place-items: center;
+      border-top: 1px solid #344b44;
+      background: #192723;
+      cursor: ns-resize;
+      touch-action: none;
+      user-select: none;
+    }
+    #terminalResizeHandle::before {
+      content: "";
+      width: 36px;
+      height: 3px;
+      border-radius: 3px;
+      background: #78a092;
+    }
+    #terminalResizeHandle:hover,
+    #terminalResizeHandle:focus-visible {
+      background: #2a473e;
+    }
+    #riskAuditSettings {
+      margin: 12px 0;
+    }
+    #riskAuditSettings input[type="checkbox"], #riskOnly {
+      width: auto;
+    }
+    .risk-badge {
+      margin-left: 8px;
+      color: #951d1d;
+      background: #f9e0dc;
+      border-radius: 4px;
+      padding: 2px 6px;
+      font-weight: 600;
+    }
+    #auditTerminal {
+      height: clamp(220px, 38vh, 500px);
+      padding: 8px 12px;
+      background: #122320;
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    #persistentPanel .terminal-bar button {
+      padding: 4px 9px;
+      color: #eff7f4;
+      border-color: #668f82;
+      background: #233d36;
+    }
+    #configError:not(:empty) {
+      color: #a52222;
+    }
+    button.primary,
+    .selected {
+      background: #21664f;
+      color: white;
+    }
+    .box {
+      background: white;
+      border: 1px solid #d9dfd7;
+      border-radius: 12px;
+      padding: 17px;
+      margin-bottom: 18px;
+    }
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .row input {
+      width: auto;
+      min-width: 0;
+      flex: 1;
+    }
+    .server,
+    .item {
+      display: block;
+      width: 100%;
+      text-align: left;
+      margin: 6px 0;
+      overflow-wrap: anywhere;
+    }
+    .item {
+      padding: 12px;
+    }
+    .item code {
+      display: block;
+      margin-top: 7px;
+      white-space: pre-wrap;
+    }
+    .item[aria-current="true"] {
+      border-color: #21664f;
+      box-shadow: inset 3px 0 #21664f;
+    }
+    small,
+    .muted {
+      color: #596b62;
+    }
+    pre {
+      background: #172623;
+      color: #d4efde;
+      padding: 15px;
+      border-radius: 8px;
+      min-height: 140px;
+      max-height: 44vh;
+      overflow: auto;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    #meta,
+    #history,
+    #target {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+      line-height: 1.65;
+    }
+    #error {
+      color: #b23a28;
+    }
+    form .row {
+      margin-top: 12px;
+    }
+    #log {
+      max-height: 50vh;
+      overflow: auto;
+    }
+    #refreshState {
+      margin-left: auto;
+      font-size: 12px;
+    }
+    @media (max-width: 1000px) {
+      main {
+        grid-template-columns: 175px 1fr;
+      }
+      #detail {
+        grid-column: 2;
+      }
+    }
+    @media (max-width: 650px) {
+      main {
+        display: block;
+      }
+      aside,
+      section {
+        margin-bottom: 20px;
+      }
+      header {
+        flex-wrap: wrap;
+      }
+    }
+
+    main {
+      grid-template-columns: minmax(155px, 210px) minmax(0, 1fr);
+      max-width: 1500px;
+    }
+    #detail {
+      grid-column: auto;
+    }
+    .terminal-frame {
+      background: #0e1315;
+      color: #e2e8e4;
+      border: 1px solid #263536;
+      border-radius: 12px;
+      overflow: hidden;
+      font:
+        15px/1.6 ui-monospace,
+        Menlo,
+        monospace;
+    }
+    .terminal-bar {
+      background: #192022;
+      padding: 8px 15px;
+      color: #b0c3bb;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid #344044;
+      font-size: 12px;
+      gap: 10px;
+    }
+    #transcript {
+      height: clamp(275px, 53vh, 700px);
+      overflow: auto;
+      padding: 12px 16px;
+      scrollbar-color: #475653 #141a1b;
+    }
+    .entry {
+      margin: 0 0 14px;
+    }
+    .entry code {
+      display: block;
+      color: #99dfbc;
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    .entry small {
+      color: #a1aea9;
+      font-size: 11px;
+    }
+    .entry pre {
+      min-height: 0;
+      max-height: none;
+      padding: 0;
+      margin: 2px 0;
+      border: 0;
+      background: none;
+      color: inherit;
+      overflow: visible;
+      font: inherit;
+    }
+    #promptForm {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      border-top: 1px solid #344044;
+      padding: 12px 16px;
+      color: #99dfbc;
+    }
+    #promptForm:focus-within {
+      box-shadow: inset 3px 0 #68b393;
+    }
+    #cmd {
+      border: 0;
+      outline: 0;
+      color: #fff;
+      background: transparent;
+      padding: 2px 0;
+      min-width: 0;
+      flex: 1;
+      caret-color: #99dfbc;
+      font: inherit;
+    }
+    #cmd::placeholder {
+      color: #acb9b3;
+    }
+    #send {
+      background: #24312c;
+      color: #b4e6cf;
+      border: 1px solid #41564b;
+      padding: 3px 9px;
+    }
+    details {
+      margin: 12px 0;
+      background: #fff;
+      border: 1px solid #cad3cb;
+      border-radius: 8px;
+      padding: 12px;
+    }
+    summary {
+      cursor: pointer;
+      font-weight: 600;
+    }
+    #activity {
+      font-size: 12px;
+    }
+    @media (max-width: 650px) {
+      main {
+        display: block;
+        padding: 15px;
+      }
+      aside h2 {
+        font-size: 16px;
+      }
+      #transcript {
+        height: 48vh;
+      }
+    }
+    dialog {
+      border: 1px solid #ccd5ce;
+      border-radius: 12px;
+      min-width: min(340px, 90vw);
+      padding: 24px;
+    }
+    dialog::backdrop {
+      background: #15241d66;
+    }
+    dialog .row {
+      margin-top: 16px;
+    }
+    #hostTitle {
+      margin: 0 auto 0 0;
+    }
+    #editConfig,
+    #renameHost,
+    #removeHost {
+      padding: 5px 10px;
+    }
+    section > .row:has(#hostTitle) {
+      margin-bottom: 12px;
+    }
+  </style>
+  <header>
+    <b>Markov-project-ssh</b><span>服务器管理</span
+    ><span id="refreshState">正在连接管理台</span>
+  </header>
+  <main>
+    <aside>
+      <h2>服务器</h2>
+      <div id="hosts"></div>
+      <nav id="modeControls" aria-label="命令模式">
+        <button id="persistentMode" class="server" type="button" aria-pressed="false">持久化终端</button>
+        <button id="singleMode" class="server selected" type="button" aria-pressed="true">单次执行命令</button>
+      </nav>
+      <form id="hostForm">
+        <label for="newHost">SSH 别名或 user@host</label>
+        <div class="row">
+          <input id="newHost" required /><button>添加</button>
+        </div>
+      </form>
+    </aside>
+    <section>
+      <div class="row">
+        <h2 id="hostTitle"></h2>
+        <button id="editConfig" type="button" disabled>编辑配置</button>
+        <button id="renameHost">改名</button
+        ><button id="removeHost">删除</button>
+      </div>
+      <dialog id="hostDialog">
+        <form id="editHostForm">
+          <h2 id="dialogTitle"></h2>
+          <p id="dialogHost"></p>
+          <label id="labelField"
+            >显示名称<input id="hostLabel" maxlength="80"
+          /></label>
+          <div class="row">
+            <button type="button" id="dismiss">取消</button
+            ><button class="primary" id="applyChange"></button>
+          </div>
+        </form>
+      </dialog>
+      <dialog id="connectionConfig">
+        <div class="row">
+          <h2>编辑配置</h2>
+          <button id="closeConfig" type="button">关闭</button>
+        </div>
+        <p id="configError" role="alert"></p>
+      <div id="loginPanel" hidden>
+        <h3>密码登录配置</h3>
+        <p id="loginStatus"></p>
+        <form id="loginForm">
+          <div class="row">
+            <label
+              >SSH 用户名<input id="loginUser" autocomplete="username" required
+            /></label>
+            <label
+              >SSH 密码<input
+                id="loginPassword"
+                type="password"
+                autocomplete="off"
+                required /></label
+            ><button>保存到 Mac 钥匙串</button>
+          </div>
+        </form>
+      </div>
+      <div id="keyLoginPanel" hidden>
+        <h3>公钥登录配置</h3>
+        <form id="keyLoginForm" autocomplete="off">
+          <div class="row">
+            <label>SSH 用户名<input id="keyUser" maxlength="255" spellcheck="false"></label>
+            <label>SSH 端口<input id="keyPort" type="number" min="1" max="65535"></label>
+          </div>
+          <label for="keyIdentity">本机私钥路径</label>
+          <input id="keyIdentity" maxlength="4096" spellcheck="false" placeholder="~/.ssh/id_ed25519">
+          <p class="row">
+            <button type="submit">保存配置</button>
+            <output id="keyStatus" aria-live="polite"></output>
+          </p>
+          <p>留空沿用本机 OpenSSH 配置。</p>
+        </form>
+      </div>
+      </dialog>
+      <div id="sshLoginCommand" hidden>
+        <label for="sshCommand">本机 zsh 登录命令</label>
+        <div class="row">
+          <input id="sshCommand" readonly spellcheck="false">
+          <button type="button">复制命令</button>
+          <output aria-live="polite"></output>
+        </div>
+      </div>
+      <details id="riskAuditSettings">
+        <summary id="riskAuditStatus">高危指令审计</summary>
+        <form id="riskAuditForm">
+          <label><input id="riskAuditEnabled" type="checkbox"> 启用高危指令审计</label>
+          <label for="riskAuditRules">规则（每行一个命令前缀，词尾支持 *）</label>
+          <textarea id="riskAuditRules" rows="7" maxlength="16200" spellcheck="false"></textarea>
+          <div class="row">
+            <button id="riskSave" type="submit" disabled>保存审计配置</button>
+            <button id="riskReset" type="button" disabled>恢复默认规则</button>
+            <output id="riskResult" aria-live="polite"></output>
+          </div>
+        </form>
+      </details>
+      <p id="error" role="alert"></p>
+      <div id="persistentPanel" class="terminal-frame" hidden>
+        <div class="terminal-bar">
+          <span id="terminalStatus" role="status">未连接</span>
+          <button id="terminalConnect" type="button">连接</button>
+          <button id="terminalDisconnect" type="button" hidden>断开连接</button>
+        </div>
+        <div id="persistentScreen" aria-label="SSH 持久化终端"></div>
+        <div id="terminalResizeHandle" role="separator" tabindex="0"
+          aria-label="调整持久化终端高度" aria-orientation="horizontal"
+          aria-controls="persistentScreen" title="上下拖动调整终端高度"></div>
+      </div>
+      <div id="singlePanel">
+      <div class="terminal-frame">
+        <div class="terminal-bar">
+          <span id="target"></span><span id="activity"></span>
+        </div>
+        <div id="transcript" aria-label="终端输出" tabindex="0"></div>
+        <form id="promptForm" autocomplete="off">
+          <span aria-hidden="true">$</span
+          ><input
+            id="cmd"
+            aria-label="远端命令"
+            placeholder="输入命令，按 Enter 执行"
+            autofocus
+            spellcheck="false"
+            autocapitalize="off"
+          /><button id="send" title="执行命令" aria-label="执行命令">↵</button>
+        </form>
+      </div>
+      <details>
+        <summary>文件传输与执行选项</summary>
+        <label for="task">任务名称（可选）</label><input id="task" />
+        <label
+          ><input id="review" type="checkbox" style="width: auto" />
+          提交后等待审批</label
+        >
+        <form id="transferForm">
+          <label for="kind">文件传输</label
+          ><select id="kind">
+            <option value="upload">上传文件</option>
+            <option value="download">下载文件</option>
+          </select>
+          <div id="localField">
+            <label for="local">Mac 文件路径</label><input id="local" />
+          </div>
+          <label for="remote">远端文件路径</label><input id="remote" required />
+          <p><button>开始传输</button></p>
+        </form>
+      </details>
+      </div>
+      <details id="audit">
+        <summary>操作时间线与审计</summary>
+        <h2>操作时间线</h2>
+        <div class="row">
+          <input id="search" placeholder="筛选命令、任务或编号" /><select
+            aria-label="操作者"
+            id="actor"
+          >
+            <option value="">全部操作者</option>
+            <option>agent</option>
+            <option>human</option></select
+          ><input type="date" aria-label="操作日期" id="day" />
+          <label><input id="riskOnly" type="checkbox"> 仅看高危</label>
+        </div>
+        <div id="log"></div>
+        <section id="detail">
+          <h2>操作详情</h2>
+          <div class="box">
+            <div id="meta">选择一条操作查看输出和审计记录。</div>
+            <pre id="output" hidden></pre>
+            <div id="auditTerminal" role="region" aria-label="持久化会话转录" hidden></div>
+            <a id="auditDownload" hidden>下载完整转录</a>
+            <div class="row">
+              <button id="approve" hidden>批准执行</button
+              ><button id="cancel" hidden>取消操作</button>
+            </div>
+            <div id="history"></div>
+          </div>
+        </section>
+      </details>
+    </section>
+  </main>
+  <script src="/terminal/xterm.js" defer></script>
+  <script src="/terminal/fit.js" defer></script>
+  <script type="module" src="/panel.mjs"></script>
+</html>
