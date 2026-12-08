@@ -69,7 +69,7 @@ export function attachTerminals(server, origin, isHostAllowed, sshConnection, au
     audit.start(id, host, actor, args);
     let terminal;
     try {
-      terminal = pty.spawn("ssh", args, {
+      terminal = pty.spawn(process.platform === "win32" ? "ssh.exe" : "ssh", args, {
         name: "xterm-256color",
         cols: 80,
         rows: 24,

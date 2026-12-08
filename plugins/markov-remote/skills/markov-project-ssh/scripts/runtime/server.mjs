@@ -457,7 +457,8 @@ const server = http.createServer(async (req, res) => {
       ) {
         return send("请填写有效的用户名、端口或私钥路径", 400);
       }
-      const file = identityFile.startsWith("~/")
+      const relativeToHome = identityFile.startsWith("~/") || (windows && identityFile.startsWith("~\\"));
+      const file = relativeToHome
         ? path.join(os.homedir(), identityFile.slice(2))
         : identityFile;
       if (file && (!path.isAbsolute(file) || !fs.statSync(file, { throwIfNoEntry: false })?.isFile())) {
