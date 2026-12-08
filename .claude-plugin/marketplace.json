@@ -1,0 +1,21 @@
+{
+  "name": "markov",
+  "owner": {
+    "name": "Markov"
+  },
+  "metadata": {
+    "description": "工程绘图、技术汇报与 SSH 服务器管理插件。"
+  },
+  "plugins": [
+    {
+      "name": "markov-drawing",
+      "source": "./plugins/markov-drawing",
+      "description": "代码讲解、交互图、PPT/HTML 汇报与 Codex 输出精修"
+    },
+    {
+      "name": "markov-remote",
+      "source": "./plugins/markov-remote",
+      "description": "SSH 服务器管理、共享终端、文件传输与操作审计"
+    }
+  ]
+}

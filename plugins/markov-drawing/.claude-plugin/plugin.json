@@ -1,0 +1,8 @@
+{
+  "name": "markov-drawing",
+  "description": "代码讲解、交互图、PPT/HTML 汇报与 Codex 输出精修",
+  "version": "0.2.4",
+  "author": {
+    "name": "Markov"
+  }
+}

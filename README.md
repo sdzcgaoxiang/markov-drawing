@@ -1,61 +1,103 @@
-# markov-drawing
+# Markov 插件市场
 
-本仓库提供 Codex 插件市场 `markov`。其中 `markov-remote` 用于 SSH 服务器管理，`markov-drawing` 包含 **5 个技能**，覆盖架构图、源码讲解、HTML 交互汇报、PPT 制作与 Codex 产出物二次精修。
+`markov` 是托管在 `sdzcgaoxiang/markov-drawing` 的插件市场，为编码助手提供工程可视化和 SSH 服务器管理工具。各客户端从同一仓库读取插件，按需安装其中一个或两个。
 
----
+| 插件 | 适合的任务 |
+| --- | --- |
+| [markov-drawing](#markov-drawing-的技能与来源) | 讲解源码、绘制架构图，把工程数据整理成 HTML 简报或可编辑的 PowerPoint。 |
+| [markov-remote](#markov-remote-的技能与来源) | 从本机通过 SSH 管理服务器，与助手共用终端，传输文件并查阅操作记录。 |
+
+## 按客户端安装
+
+### 命令行
+
+在本机终端执行对应行的命令。先添加市场，再选择需要的插件。
+
+| 客户端 | 添加市场（首次使用） | 安装绘图插件 | 安装服务器管理插件 |
+| --- | --- | --- | --- |
+| Codex | `codex plugin marketplace add sdzcgaoxiang/markov-drawing` | `codex plugin add markov-drawing@markov` | `codex plugin add markov-remote@markov` |
+| Claude Code | `claude plugin marketplace add sdzcgaoxiang/markov-drawing` | `claude plugin install markov-drawing@markov` | `claude plugin install markov-remote@markov` |
+| GitHub Copilot CLI | `copilot plugin marketplace add sdzcgaoxiang/markov-drawing` | `copilot plugin install markov-drawing@markov` | `copilot plugin install markov-remote@markov` |
+
+要试用本地改动，可将上表添加市场命令中的仓库名替换为本仓库的绝对路径，后续安装命令相同。
+
+已有 Codex 用户可运行 `codex plugin marketplace upgrade markov` 刷新市场，再执行上表的安装命令获取新版本。Claude Code 和 Copilot CLI 都能读取仓库中的 `.claude-plugin/marketplace.json`。[Claude Code 市场说明](https://code.claude.com/docs/en/plugins/create-marketplace) · [Copilot CLI 插件参考](https://docs.github.com/en/copilot/reference/copilot-cli-reference/cli-plugin-reference)
+
+### Google Antigravity
+
+在本仓库根目录打开终端，按需运行以下安装命令。两个插件都使用 Antigravity 可识别的根目录 `plugin.json` 和 `skills/`。
+
+```sh
+agy plugin install ./plugins/markov-drawing
+agy plugin install ./plugins/markov-remote
+agy plugin list
+```
+
+安装后可在 Antigravity 的 **Customizations → Installed** 查看技能。这里使用本地目录安装；Google 官方和合作伙伴目录另有上架流程。[Google Antigravity 插件指南](https://antigravity.google/docs/build-plugins/)
+
+### 编辑器
+
+| 客户端 | 如何找到这两个插件 |
+| --- | --- |
+| VS Code（GitHub Copilot） | 在 Agent Customizations 中选择 **Browse → Configure Marketplaces → Add Marketplace**，输入 `sdzcgaoxiang/markov-drawing`。回到 Browse，选择 `markov` 并按插件名安装。也可在同一台机器上通过 Copilot CLI 安装，再到 VS Code 的 Plugins 页查看。[官方安装说明](https://code.visualstudio.com/docs/agent-customization/agent-plugins) |
+| Cursor 团队市场 | 团队管理员在市场管理页选择 **Import from a repository**，输入 `https://github.com/sdzcgaoxiang/markov-drawing`，按团队需要开放插件。成员从团队市场安装。仓库提供 Cursor 多插件清单，公开市场上架需另行审核。[团队市场说明](https://cursor.com/docs/plugins) · [官方多插件模板](https://github.com/cursor/plugin-template) |
 
 ## markov-drawing 的技能与来源
 
+把源码、设计方案和实测数据整理成工程团队可以阅读、演示和继续编辑的图表与汇报。
+
 | 技能 | 定位与核心能力 | 来源 / 底座说明 |
 | :--- | :--- | :--- |
-| **`archify`** | 生成可交互的架构图、流程图、时序图、数据流图与单页 Explainer。代码节点支持原位展开输入、处理步骤、分支和输出，支持跨图定位 | 基于开源 [tt-a1i/archify](https://github.com/tt-a1i/archify) `3.3.2` 的 **Markov 定制版**（扩展了节点处理过程卡与跨图定位，保留上游全部许可证与声明） |
-| **`markov-html-slide-skill`** | 制作可离线打开的浏览器 HTML 技术汇报与交互简报。内置多模板体系：<br>① **仿真结果交互汇报模板**（`assets/html-report-template.html`，含章节导航、筛选器、主图、选点拆解、逐点表与附录）；<br>② **系统实测与拓扑联动简报**（`references/system-benchmark-briefing.md`，线性长页简报、右侧独立标注列柱状图、高保真硬件拓扑联动与异常锚点跳转）；<br>附通用 HTML 绘图与排版规范 | 底座（仿真结果交互汇报模板与逐页汇报结构）源自**王喆**；在此基础上扩充了「系统实测与拓扑联动简报」模板及通用工程绘图规范 |
-| **`ppt-production`** | 制作或修改可编辑的中文技术汇报 PPT，覆盖「方案分析、介绍与洞察」与「仿真结果、图表排布与数据分析」两类页面，支持用户提供的 PPT 模板 | 来源于**王喆** |
-| **`codex-output-polish`** | 对 Codex 产出的各类工程结果（Archify 图谱、交互式数据 HTML 报告、Markdown 报告/方案/验收文档、SVG 图件）做二次精修、去源码腔与黑话、构建链防呆及无头浏览器目视验收；与 `markov-html-slide-skill` 联动，支持从全量报告派生线性简报页 | Markov 团队工程精修沉淀 |
-| **`code-learning-explainer`** | 依据源码讲解模块结构、计算过程与运行时行为，附名词库与源码证据对照 | Markov 团队沉淀 |
+| [archify](plugins/markov-drawing/skills/archify/SKILL.md) | 生成可交互的架构图、流程图、时序图、数据流图与单页 Explainer。代码节点支持原位展开输入、处理步骤、分支和输出，支持跨图定位 | 基于开源 [tt-a1i/archify](https://github.com/tt-a1i/archify) `3.3.2` 的 **Markov 定制版**（扩展了节点处理过程卡与跨图定位，保留上游全部许可证与声明） |
+| [markov-html-slide-skill](plugins/markov-drawing/skills/markov-html-slide-skill/SKILL.md) | 制作可离线打开的浏览器 HTML 技术汇报与交互简报。内置多模板体系：<br>① **仿真结果交互汇报模板**（[assets/html-report-template.html](plugins/markov-drawing/skills/markov-html-slide-skill/assets/html-report-template.html)，含章节导航、筛选器、主图、选点拆解、逐点表与附录）；<br>② **系统实测与拓扑联动简报**（[references/system-benchmark-briefing.md](plugins/markov-drawing/skills/markov-html-slide-skill/references/system-benchmark-briefing.md)，线性长页简报、右侧独立标注列柱状图、高保真硬件拓扑联动与异常锚点跳转）；<br>附通用 HTML 绘图与排版规范 | 底座（仿真结果交互汇报模板与逐页汇报结构）源自**王喆**；在此基础上扩充了「系统实测与拓扑联动简报」模板及通用工程绘图规范 |
+| [ppt-production](plugins/markov-drawing/skills/ppt-production/SKILL.md) | 制作或修改可编辑的中文技术汇报 PPT，覆盖「方案分析、介绍与洞察」与「仿真结果、图表排布与数据分析」两类页面，支持用户提供的 PPT 模板 | 来源于**王喆** |
+| [codex-output-polish](plugins/markov-drawing/skills/codex-output-polish/SKILL.md) | 对 Codex 产出的各类工程结果（Archify 图谱、交互式数据 HTML 报告、Markdown 报告/方案/验收文档、SVG 图件）做二次精修、去源码腔与黑话、构建链防呆及无头浏览器目视验收；与 `markov-html-slide-skill` 联动，支持从全量报告派生线性简报页 | Markov 团队工程精修沉淀 |
+| [code-learning-explainer](plugins/markov-drawing/skills/code-learning-explainer/SKILL.md) | 依据源码讲解模块结构、计算过程与运行时行为，附名词库与源码证据对照 | Markov 团队沉淀 |
 
----
+### 运行环境
 
-## 技能协作关系
+- 绘制 Archify 图需要 Node.js 18 或更高版本。浏览器验证和部分导出功能需要 Chrome 或 Chromium。
+- 制作 PPT 时可直接提供参考文件，或用 `MARKOV_DRAWING_PPT_TEMPLATES` 指定模板目录。在 Codex 中，PPTX 创建与编辑依赖另行提供的 Presentations 技能。其他客户端需要自行配备可编辑 PPTX 的工具，原生图表终检需要本机 PowerPoint。
 
-- **新建 HTML 汇报 / 简报**：使用 `markov-html-slide-skill` 按场景选择模板 1（仿真结果交互汇报）或模板 2（系统实测与拓扑联动简报）。
-- **精修已有 Codex 产物 / 派生线性简报**：使用 `codex-output-polish`，在不改动底层实测数据与原始归档的前提下修复视觉重叠、构建脚本隐患与表达口径问题。
-- **架构图与源码讲解**：用 `archify` 绘制交互架构图与数据流图，用 `code-learning-explainer` 组织源码级讲解。
-- **可编辑中文汇报 PPT**：使用 `ppt-production` 配合本地模板库生成并由 PowerPoint 渲染终检。
+### 使用示例
 
----
+在助手的对话中描述要交付的结果，也可以点名技能。
 
-## 安装
+> 用 code-learning-explainer 讲清一次推理请求经过哪些模块，再用 archify 画出调用时序图，标出每一步对应的源码位置。
 
-有仓库读取权限的用户可在 Codex CLI 中添加市场并安装插件：
+> 把这份仿真结果做成可离线打开的 HTML 简报，保留每个测点的原始值，再用 codex-output-polish 检查图表和结论是否一致。
 
-```sh
-codex plugin marketplace add sdzcgaoxiang/markov-drawing
-codex plugin add markov-drawing@markov
-```
+### 维护说明
 
-已安装 `archify-markov@markov` 的用户，先运行 `codex plugin marketplace upgrade markov` 刷新市场，再运行 `codex plugin add markov-drawing@markov` 安装。确认新插件可用后，可以运行 `codex plugin remove archify-markov@markov` 卸载旧插件。引用带 `archify-markov:` 前缀的技能时，将前缀同步更新为 `markov-drawing:`。
+Archify 的上游许可证和第三方声明随插件源码一起分发。[许可与声明](plugins/markov-drawing/skills/archify/)
 
-更新市场用 `codex plugin marketplace upgrade markov`，然后重新安装插件以获取新版本。
+Codex 上的旧版插件名为 `archify-markov`。刷新市场并安装 `markov-drawing` 后，将已有指令中的技能前缀改为 `markov-drawing:`。确认可用后，可运行 `codex plugin remove archify-markov@markov` 移除旧版。[插件版本](plugins/markov-drawing/plugin.json)
 
----
+## markov-remote 的技能与来源
 
-## markov-remote 服务器管理
+在本机打开 SSH 服务器管理面板。你和助手可以接入同一个远程 Shell，看到相同的输出，并沿用同一工作目录和环境变量。
 
-本地管理端支持 **Windows 10/11 x64 和 macOS**，两端均需 Node.js 22.13 或更高版本、npm 和 OpenSSH 客户端。Windows 使用 PowerShell 与系统 .NET Framework 4.x，macOS 使用 Xcode Command Line Tools。已添加市场的用户可直接刷新并安装：
+| 技能 | 定位与核心能力 | 来源 / 底座说明 |
+| :--- | :--- | :--- |
+| [markov-project-ssh](plugins/markov-remote/skills/markov-project-ssh/SKILL.md) | 管理 SSH 主机，接入共享持久化终端或执行单次命令，上传下载文件，并按操作编号查看输出、会话记录和高危指令标记。 | 基于 Markov-project-ssh 管理台，随插件提供网页面板、命令行工具和运行所需的源码。 |
 
-```sh
-codex plugin marketplace upgrade markov
-codex plugin add markov-remote@markov
-```
+### 运行环境
 
-在 Codex 中调用 `markov-remote:markov-project-ssh`，例如“初始化服务器管理面板，打开网页让我添加 SSH 主机”。首次使用时，Windows 在技能目录执行 `.\scripts\manage.ps1 setup` 安装依赖，再用 `.\scripts\manage.ps1 open` 打开面板；macOS 对应命令为 `scripts/manage setup` 和 `scripts/manage open`。网页和 CLI 可共享同一个 SSH 终端，也可执行单次命令、上传下载文件并查看操作记录。新服务默认将记录保存到 `~/.markov-project-ssh/`。
+运行面板的电脑需要 Node.js 22.13 或更高版本、npm 和 OpenSSH 客户端，并具备对应平台的工具。
 
----
+| 本机系统 | 所需工具 |
+| --- | --- |
+| Windows 10/11 x64 | PowerShell、系统自带的 .NET Framework 4.x |
+| macOS | Xcode Command Line Tools |
 
-## 使用与维护说明
+### 使用示例
 
-- **Archify CLI**：需要 Node.js 18 或更高版本；浏览器验证和部分导出需要 Chrome 或 Chromium。
-- **PPT 制作**：遵循 Codex 的 Presentations 工作流。提供一个适用的模板，或将 `MARKOV_DRAWING_PPT_TEMPLATES` 指向自己的模板目录。
-- **版本管理**：用 Git 管理发布版本；更新插件发版时递增 `plugins/markov-drawing/plugin.json` 的版本号。
-- **Archify 定制与许可**：本仓库中的 `archify` 基于 [tt-a1i/archify](https://github.com/tt-a1i/archify) `3.3.2` 定制维护（保留实文件以确保插件安装可靠，不采用 Git submodule），上游许可证与第三方声明随 `plugins/markov-drawing/skills/archify/` 一并保留。
+> 用 markov-remote 初始化服务器管理面板，打开网页让我添加 SSH 主机。
+
+首次使用时，可让助手代你安装依赖并打开本机面板。Windows 上由 PowerShell 调用启动脚本。面板打开后，添加 SSH 别名或地址，就可以请助手操作指定主机。
+
+> 在我刚添加的主机上接入共享终端，查看磁盘使用情况，并告诉我在哪里可以看到这次操作记录。
+
+### 维护说明
+
+新服务默认将操作记录和下载文件保存在本机用户目录的 `.markov-project-ssh/runs/` 下。要沿用已有数据目录，可在启动服务前设置 `MARKOV_SSH_DATA`。[插件版本](plugins/markov-remote/plugin.json) · [命令与配置说明](plugins/markov-remote/skills/markov-project-ssh/SKILL.md)
