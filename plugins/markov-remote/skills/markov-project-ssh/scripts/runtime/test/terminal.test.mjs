@@ -186,7 +186,7 @@ test("configured targets expose copyable zsh login commands without credentials"
     "ssh -p 2222 -o PreferredAuthentications=password -o PubkeyAuthentication=no -l root password-host");
   for (const url of ["/", "/terminal?host=" + host]) {
     const page = await fetch(origin + url);
-    assert.match(await page.text(), /本机 zsh 登录命令/);
+    assert.match(await page.text(), /本机 SSH 登录命令/);
   }
 });
 

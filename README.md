@@ -42,14 +42,14 @@ codex plugin add markov-drawing@markov
 
 ## markov-remote 服务器管理
 
-本地管理端支持 macOS，需安装 Xcode Command Line Tools、Node.js 22.13 或更高版本、npm 和 OpenSSH。已添加市场的用户可直接刷新并安装：
+本地管理端支持 **Windows 10/11 x64 和 macOS**，两端均需 Node.js 22.13 或更高版本、npm 和 OpenSSH 客户端。Windows 使用 PowerShell 与系统 .NET Framework 4.x，macOS 使用 Xcode Command Line Tools。已添加市场的用户可直接刷新并安装：
 
 ```sh
 codex plugin marketplace upgrade markov
 codex plugin add markov-remote@markov
 ```
 
-在 Codex 中调用 `markov-remote:markov-project-ssh`，例如“初始化服务器管理面板，打开网页让我添加 SSH 主机”。首次使用时，技能通过 `scripts/manage setup` 安装依赖。网页和 CLI 可共享同一个 SSH 终端，也可执行单次命令、上传下载文件并查看操作记录。新服务默认将记录保存到 `~/.markov-project-ssh/`。
+在 Codex 中调用 `markov-remote:markov-project-ssh`，例如“初始化服务器管理面板，打开网页让我添加 SSH 主机”。首次使用时，Windows 在技能目录执行 `.\scripts\manage.ps1 setup` 安装依赖，再用 `.\scripts\manage.ps1 open` 打开面板；macOS 对应命令为 `scripts/manage setup` 和 `scripts/manage open`。网页和 CLI 可共享同一个 SSH 终端，也可执行单次命令、上传下载文件并查看操作记录。新服务默认将记录保存到 `~/.markov-project-ssh/`。
 
 ---
 

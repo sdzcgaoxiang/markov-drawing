@@ -11,7 +11,7 @@ export function loginCommandControl(container) {
     } catch {
       if (field.value !== command) return;
       field.select();
-      status.textContent = "按 ⌘C 复制";
+      status.textContent = "请使用系统复制快捷键";
     }
   };
 

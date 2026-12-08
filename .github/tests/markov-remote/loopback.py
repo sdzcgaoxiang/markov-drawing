@@ -1,0 +1,46 @@
+"""An isolated SSH/SFTP endpoint for the Windows client integration check."""
+import asyncio
+import json
+import sys
+from pathlib import Path
+
+import asyncssh
+
+root = Path(sys.argv[1])
+client_key = asyncssh.generate_private_key("ssh-ed25519")
+host_key = asyncssh.generate_private_key("ssh-ed25519")
+client_key.write_private_key(root / "client key")
+
+
+class Server(asyncssh.SSHServer):
+    def public_key_auth_supported(self):
+        return True
+
+    def validate_public_key(self, username, key):
+        return username == "fixture" and key == client_key.convert_to_public()
+
+
+async def respond(process):
+    if process.command:
+        process.stdout.write("exec-ok\n")
+    else:
+        process.stdout.write("session-ready\n")
+        async for line in process.stdin:
+            if line.strip() == "exit":
+                break
+            process.stdout.write("received:" + line.strip() + "\n")
+    process.exit(0)
+
+
+async def main():
+    listener = await asyncssh.create_server(
+        Server, "127.0.0.1", 0, server_host_keys=[host_key], process_factory=respond,
+        sftp_factory=lambda chan: asyncssh.SFTPServer(chan, chroot=str(root)),
+    )
+    port = listener.get_port()
+    (root / "known_hosts").write_bytes(f"[127.0.0.1]:{port} ".encode() + host_key.export_public_key())
+    (root / "fixture.json").write_text(json.dumps({"port": port}))
+    await listener.wait_closed()
+
+
+asyncio.run(main())

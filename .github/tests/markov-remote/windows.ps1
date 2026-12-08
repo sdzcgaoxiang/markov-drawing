@@ -1,0 +1,95 @@
+$ErrorActionPreference = 'Stop'
+$env:Path = "$env:WINDIR\System32\OpenSSH;$env:Path"
+$skill = Resolve-Path 'plugins/markov-remote/skills/markov-project-ssh'
+$cli = Join-Path $skill 'scripts/manage.ps1'
+$root = Join-Path $env:RUNNER_TEMP 'markov-windows-test'
+$env:MARKOV_SSH_DATA = Join-Path $root 'audit'
+New-Item $root -ItemType Directory | Out-Null
+
+function Check($condition, $message) {
+    if (!$condition) { throw $message }
+}
+function Manage {
+    $result = & $cli @args
+    Check ($LASTEXITCODE -eq 0) "manage $($args[0]) failed"
+    $result
+}
+function Wait-For($probe, $label) {
+    for ($i = 0; $i -lt 100; $i++) {
+        if (& $probe) { return }
+        Start-Sleep -Milliseconds 200
+    }
+    throw "Timed out waiting for $label"
+}
+
+Manage setup
+$portProbe = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
+$portProbe.Start()
+$env:MARKOV_SSH_PORT = [string]$portProbe.LocalEndpoint.Port
+$portProbe.Stop()
+$base = "http://127.0.0.1:$env:MARKOV_SSH_PORT"
+function Post($route, $body) {
+    Invoke-RestMethod "$base/api/$route" -Method Post -ContentType 'application/json' -Body ($body | ConvertTo-Json)
+}
+function Wait-Operation($op) {
+    Wait-For { (Invoke-RestMethod "$base/api/ops/$($op.id)").op.status -notin @('queued','running') } 'operation'
+    $result = Invoke-RestMethod "$base/api/ops/$($op.id)"
+    $output = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($result.output))
+    Check ($result.op.status -eq 'success') "$($op.kind) failed: $output"
+    $output
+}
+
+$fixture = Start-Process python -ArgumentList @('.github/tests/markov-remote/loopback.py',$root) -PassThru -NoNewWindow
+try {
+    Wait-For { Test-Path "$root/fixture.json" } 'loopback SSH fixture'
+    $port = (Get-Content "$root/fixture.json" | ConvertFrom-Json).port
+    # The ephemeral runner's native OpenSSH client must trust only our fixture for this port.
+    $sshDir = Join-Path $env:USERPROFILE '.ssh'
+    New-Item $sshDir -ItemType Directory -Force | Out-Null
+    Get-Content "$root/known_hosts" | Add-Content (Join-Path $sshDir 'known_hosts') -Encoding ascii
+    $key = Join-Path $root 'client key'
+    icacls $key /inheritance:r /grant:r "${env:USERNAME}:(R)" | Out-Null
+    Check ($LASTEXITCODE -eq 0) 'Setting private key permissions failed'
+    Manage start
+    Check ((Invoke-WebRequest "$base/").StatusCode -eq 200) 'Panel failed'
+    Check ((Invoke-WebRequest "$base/terminal/xterm.js").StatusCode -eq 200) 'Terminal assets failed'
+    Post 'hosts' @{action='add';host='127.0.0.1'} | Out-Null
+    Post 'key-config' @{host='127.0.0.1';username='fixture';port=[string]$port;identityFile=$key} | Out-Null
+    $op = Manage exec 127.0.0.1 probe | ConvertFrom-Json
+    Check ((Wait-Operation $op).Trim() -eq 'exec-ok') 'SSH exec output mismatch'
+
+    $local = Join-Path $root 'upload source.txt'
+    [IO.File]::WriteAllText($local,'transfer-ok')
+    $upload = Manage upload 127.0.0.1 $local /uploaded.txt | ConvertFrom-Json
+    Wait-Operation $upload | Out-Null
+    $download = Manage download 127.0.0.1 /uploaded.txt | ConvertFrom-Json
+    Wait-Operation $download | Out-Null
+    $detail = Invoke-RestMethod "$base/api/ops/$($download.id)"
+    Check ([IO.File]::ReadAllText($detail.downloadPath) -eq 'transfer-ok') 'SFTP round trip mismatch'
+
+    $session = (Manage terminal connect 127.0.0.1 | ConvertFrom-Json).session.id
+    function Transcript {
+        $output = (Invoke-RestMethod "$base/api/terminal/output?session=$session").output
+        [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($output))
+    }
+    Wait-For { (Transcript) -match 'session-ready' } 'ConPTY output'
+    Manage terminal exec $session probe | Out-Null
+    Wait-For { (Transcript) -match 'received:probe' } 'remote shell reply'
+    Manage terminal disconnect $session | Out-Null
+
+    $helper = Join-Path $env:MARKOV_SSH_DATA 'bin/markov-ssh-credential.exe'
+    $account = 'fixture-' + [guid]::NewGuid()
+    $env:MARKOV_SSH_KEYCHAIN_ACCOUNT = $account
+    $secret = [guid]::NewGuid().ToString()
+    node -e 'const {spawnSync}=require("node:child_process");process.exit(spawnSync(process.argv[1],["store",process.argv[2]],{input:process.argv[3]}).status)' $helper $account $secret
+    Check ($LASTEXITCODE -eq 0) 'DPAPI store failed'
+    & $helper exists $account
+    Check ($LASTEXITCODE -eq 0) 'DPAPI lookup failed'
+    $readback = & $helper 'password:'
+    Check ($readback -ceq $secret) 'DPAPI askpass round trip failed'
+    Write-Host 'Windows panel, SSH exec, SFTP round trip, ConPTY, and DPAPI checks passed.'
+} finally {
+    Stop-Process -Id $fixture.Id -ErrorAction SilentlyContinue
+    Get-NetTCPConnection -LocalPort $env:MARKOV_SSH_PORT -State Listen -ErrorAction SilentlyContinue |
+        ForEach-Object { Stop-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue }
+}

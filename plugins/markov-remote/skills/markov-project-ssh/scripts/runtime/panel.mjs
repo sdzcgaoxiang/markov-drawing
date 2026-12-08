@@ -205,7 +205,7 @@ async function setHost(h) {
   showKeyConfig(null, !!h && !profile);
   el("loginPanel").hidden = !profile;
   el("loginStatus").textContent = profile?.ready
-    ? "已存入本机钥匙串 · 更换凭据"
+    ? "已存入本机凭据存储 · 更换凭据"
     : "SSH 登录";
   el("loginPassword").value = "";
   el("loginUser").value = profile?.username || "";
@@ -352,7 +352,7 @@ function editHost(action) {
     : "从列表删除服务器？";
   el("dialogHost").textContent = rename
     ? host
-    : host + " · 历史操作和钥匙串凭据将保留。";
+    : host + " · 历史操作和本机凭据将保留。";
   el("labelField").hidden = !rename;
   el("hostLabel").required = rename;
   el("hostLabel").value = names.get(host) || host;

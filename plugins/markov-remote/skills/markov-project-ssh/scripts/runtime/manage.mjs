@@ -35,7 +35,7 @@ async function ensure() {
   const proc = spawn(
     process.execPath,
     [fileURLToPath(new URL("server.mjs", import.meta.url))],
-    { stdio: ["ignore", fd, fd], detached: true },
+    { stdio: ["ignore", fd, fd], detached: true, windowsHide: true },
   );
   proc.unref();
   fs.closeSync(fd);
@@ -69,7 +69,9 @@ async function terminal([action, first, second]) {
 async function run() {
   await ensure();
   if (verb === "open") {
-    spawn("/usr/bin/open", [base], { stdio: "ignore" }).unref();
+    const windows = process.platform === "win32";
+    const opener = windows ? "rundll32.exe" : "/usr/bin/open";
+    spawn(opener, windows ? ["url.dll,FileProtocolHandler", base] : [base], { stdio: "ignore", windowsHide: true }).unref();
     return;
   }
   if (verb === "start") {

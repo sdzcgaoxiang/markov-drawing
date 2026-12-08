@@ -1,0 +1,25 @@
+name: markov-remote Windows
+on:
+  push:
+    paths:
+      - 'plugins/markov-remote/**'
+      - '.github/tests/markov-remote/**'
+      - '.github/workflows/markov-remote-windows.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install asyncssh
+      - shell: pwsh
+        run: ./.github/tests/markov-remote/windows.ps1

@@ -19,7 +19,7 @@ fs.mkdirSync(path.join(root, "runs"), { recursive: true, mode: 0o700 });
 const auditFile = path.join(root, "audit.sqlite");
 const auditFd = fs.openSync(auditFile, "a", 0o600);
 try {
-  fs.fchmodSync(auditFd, 0o600);
+  if (process.platform !== "win32") fs.fchmodSync(auditFd, 0o600);
 } finally {
   fs.closeSync(auditFd);
 }
@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY,op TEXT,time INTEGER,ac
 CREATE INDEX IF NOT EXISTS by_op ON events(op,id);`);
 for (const suffix of ["-wal", "-shm"]) {
   try {
-    fs.chmodSync(auditFile + suffix, 0o600);
+    if (process.platform !== "win32") fs.chmodSync(auditFile + suffix, 0o600);
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
   }
@@ -47,24 +47,30 @@ const listHosts = () =>
   db
     .prepare("SELECT host,label FROM host_list WHERE removed=0 ORDER BY rowid")
     .all();
-const helperSource = fileURLToPath(new URL("keychain.c", import.meta.url));
-const helper = path.join(root, "bin", "markov-ssh-keychain");
+const windows = process.platform === "win32";
+const helperSource = fileURLToPath(new URL(windows ? "windows-credential.cs" : "keychain.c", import.meta.url));
+const helper = path.join(root, "bin", windows ? "markov-ssh-credential.exe" : "markov-ssh-keychain");
 fs.mkdirSync(path.dirname(helper), { recursive: true, mode: 0o700 });
 if (
   !fs.existsSync(helper) ||
   fs.statSync(helperSource).mtimeMs > fs.statSync(helper).mtimeMs
 ) {
-  const tmp = helper + "." + process.pid;
-  execFileSync("/usr/bin/clang", [
-    "-Wno-deprecated-declarations",
-    "-framework",
-    "Security",
-    "-framework",
-    "CoreFoundation",
-    helperSource,
-    "-o",
-    tmp,
-  ]);
+  const tmp = helper + "." + process.pid + (windows ? ".exe" : "");
+  if (windows) {
+    const compiler = path.join(process.env.SystemRoot, "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe");
+    execFileSync(compiler, ["/nologo", "/target:exe", "/reference:System.Security.dll", "/out:" + tmp, helperSource], { windowsHide: true });
+  } else {
+    execFileSync("/usr/bin/clang", [
+      "-Wno-deprecated-declarations",
+      "-framework",
+      "Security",
+      "-framework",
+      "CoreFoundation",
+      helperSource,
+      "-o",
+      tmp,
+    ]);
+  }
   fs.renameSync(tmp, helper);
 }
 const accountFor = (host, username) => username + "@" + host;
@@ -77,7 +83,7 @@ function hasPassword(host, username) {
     return true;
   } catch (error) {
     if (error.status === 3) return false;
-    throw Error("无法访问本机登录钥匙串");
+    throw Error("无法访问本机凭据存储");
   }
 }
 const profileFor = (host) =>
@@ -153,6 +159,7 @@ function publicKeyOptions(config) {
 
 function shellArgument(value) {
   if (/^[\w@%+=:,./-]+$/.test(value)) return value;
+  if (windows) return "'" + value.replaceAll("'", "''") + "'";
   return "'" + value.replaceAll("'", "'\\''") + "'";
 }
 
@@ -425,7 +432,7 @@ const server = http.createServer(async (req, res) => {
           stdio: ["pipe", "ignore", "pipe"],
         });
       } catch {
-        return send("无法保存到本机登录钥匙串，请确认钥匙串已解锁。", 400);
+        return send("无法保存凭据，请检查当前用户的凭据存储。", 400);
       } finally {
         secret.fill(0);
         delete body.password;
