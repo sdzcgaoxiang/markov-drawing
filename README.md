@@ -48,7 +48,7 @@ agy plugin list
 
 | 技能 | 定位与核心能力 | 来源 / 底座说明 |
 | :--- | :--- | :--- |
-| [archify](plugins/markov-drawing/skills/archify/SKILL.md) | 生成可交互的架构图、流程图、时序图、数据流图与单页 Explainer。代码节点支持原位展开输入、处理步骤、分支和输出，支持跨图定位 | 基于开源 [tt-a1i/archify](https://github.com/tt-a1i/archify) `3.3.2` 的 **Markov 定制版**（扩展了节点处理过程卡与跨图定位，保留上游全部许可证与声明） |
+| [archify](plugins/markov-drawing/skills/archify/SKILL.md) | 生成可交互的架构图、流程图、时序图、数据流图与单页 Explainer。代码节点支持原位展开输入、处理步骤、分支和输出，支持跨图定位 | 基于开源 [tt-a1i/archify](https://github.com/tt-a1i/archify) `3.3.5` 的 **Markov 定制版**（扩展了节点处理过程卡与跨图定位，保留上游全部许可证与声明） |
 | [markov-html-slide-skill](plugins/markov-drawing/skills/markov-html-slide-skill/SKILL.md) | 制作可离线打开的浏览器 HTML 技术汇报与交互简报。内置多模板体系：<br>① **仿真结果交互汇报模板**（[assets/html-report-template.html](plugins/markov-drawing/skills/markov-html-slide-skill/assets/html-report-template.html)，含章节导航、筛选器、主图、选点拆解、逐点表与附录）；<br>② **系统实测与拓扑联动简报**（[references/system-benchmark-briefing.md](plugins/markov-drawing/skills/markov-html-slide-skill/references/system-benchmark-briefing.md)，线性长页简报、右侧独立标注列柱状图、高保真硬件拓扑联动与异常锚点跳转）；<br>附通用 HTML 绘图与排版规范 | 底座（仿真结果交互汇报模板与逐页汇报结构）源自**王喆**；在此基础上扩充了「系统实测与拓扑联动简报」模板及通用工程绘图规范 |
 | [ppt-production](plugins/markov-drawing/skills/ppt-production/SKILL.md) | 制作或修改可编辑的中文技术汇报 PPT，覆盖「方案分析、介绍与洞察」与「仿真结果、图表排布与数据分析」两类页面，支持用户提供的 PPT 模板 | 来源于**王喆** |
 | [codex-output-polish](plugins/markov-drawing/skills/codex-output-polish/SKILL.md) | 对 Codex 产出的各类工程结果（Archify 图谱、交互式数据 HTML 报告、Markdown 报告/方案/验收文档、SVG 图件）做二次精修、去源码腔与黑话、构建链防呆及无头浏览器目视验收；与 `markov-html-slide-skill` 联动，支持从全量报告派生线性简报页 | Markov 团队工程精修沉淀 |
