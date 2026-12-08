@@ -35,7 +35,7 @@ function Wait-Operation($op) {
     Wait-For { (Invoke-RestMethod "$base/api/ops/$($op.id)").op.status -notin @('queued','running') } 'operation'
     $result = Invoke-RestMethod "$base/api/ops/$($op.id)"
     $output = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($result.output))
-    Check ($result.op.status -eq 'success') "$($op.kind) failed: $output"
+    Check ($result.op.status -eq 'success') "$($op.kind) failed (code $($result.op.code)): $output"
     $output
 }
 

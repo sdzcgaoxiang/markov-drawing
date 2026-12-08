@@ -1,10 +1,13 @@
 """An isolated SSH/SFTP endpoint for the Windows client integration check."""
 import asyncio
 import json
+import logging
 import sys
 from pathlib import Path
 
 import asyncssh
+
+logging.basicConfig(level=logging.INFO)
 
 root = Path(sys.argv[1])
 client_key = asyncssh.generate_private_key("ssh-ed25519")
@@ -34,7 +37,7 @@ async def respond(process):
 
 async def main():
     listener = await asyncssh.create_server(
-        Server, "127.0.0.1", 0, server_host_keys=[host_key], process_factory=respond,
+        Server, "127.0.0.1", 0, server_host_keys=[host_key], process_factory=respond, allow_scp=True,
         sftp_factory=lambda chan: asyncssh.SFTPServer(chan, chroot=str(root)),
     )
     port = listener.get_port()
