@@ -79,7 +79,7 @@ Codex 上的旧版插件名为 `archify-markov`。刷新市场并安装 `markov-
 
 | 技能 | 定位与核心能力 | 来源 / 底座说明 |
 | :--- | :--- | :--- |
-| [markov-project-ssh](plugins/markov-remote/skills/markov-project-ssh/SKILL.md) | 管理 SSH 主机，接入共享持久化终端或执行单次命令，上传下载文件，并按操作编号查看输出、会话记录和高危指令标记。 | 基于 Markov-project-ssh 管理台，随插件提供网页面板、命令行工具和运行所需的源码。 |
+| [markov-project-ssh](plugins/markov-remote/skills/markov-project-ssh/SKILL.md) | 管理 SSH 主机（支持「首次密码自动配公钥」、纯公钥及密码登录多种方式并可随时切换），接入共享持久化终端或执行单次命令，上传下载文件，并按操作编号查看输出、会话记录和高危指令标记。 | 基于 Markov-project-ssh 管理台，随插件提供网页面板、命令行工具和运行所需的源码。 |
 
 ### 运行环境
 

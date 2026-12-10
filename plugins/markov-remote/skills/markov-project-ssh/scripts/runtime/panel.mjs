@@ -189,9 +189,30 @@ function draw() {
   if (!list.length) el("log").textContent = "暂无匹配的操作";
 }
 const profiles = new Map();
-function showKeyConfig(target, keyMode = !!target?.keyConfig) {
+let currentTarget = null;
+let activeConfigTab = "bootstrap";
+const configTabs = [
+  ["bootstrap", "tabBootstrap", "bootstrapPanel", "bootstrapUser"],
+  ["key", "tabKey", "keyLoginPanel", "keyUser"],
+  ["password", "tabPassword", "loginPanel", "loginUser"],
+];
+function selectConfigTab(tab, focusInput = false) {
+  activeConfigTab = tab;
+  el("configError").textContent = "";
+  for (const [name, buttonId, panelId, focusId] of configTabs) {
+    const active = name === tab;
+    el(buttonId).classList.toggle("selected", active);
+    el(buttonId).setAttribute("aria-pressed", String(active));
+    el(panelId).hidden = !active;
+    if (active && focusInput) el(focusId).focus();
+  }
+}
+for (const [name, buttonId] of configTabs) {
+  el(buttonId).onclick = () => selectConfigTab(name, true);
+}
+function fillAuthForms(target) {
+  const profile = profiles.get(host);
   const config = target?.keyConfig;
-  el("keyLoginPanel").hidden = !keyMode;
   el("keyUser").value = config?.username || "";
   el("keyUser").placeholder = target?.user || "";
   el("keyPort").value = config?.port || "";
@@ -199,17 +220,34 @@ function showKeyConfig(target, keyMode = !!target?.keyConfig) {
   el("keyIdentity").value = config?.identityFile || "";
   el("keyIdentity").placeholder = target?.identityHint || "~/.ssh/id_ed25519";
   el("keyStatus").textContent = "";
-}
-async function setHost(h) {
-  const profile = profiles.get(h);
-  showKeyConfig(null, !!h && !profile);
-  el("loginPanel").hidden = !profile;
+
   el("loginStatus").textContent = profile?.ready
     ? "已存入本机凭据存储 · 更换凭据"
-    : "SSH 登录";
-  el("loginPassword").value = "";
+    : "首次保存后会存入本机凭据存储";
   el("loginUser").value = profile?.username || "";
+  el("loginUser").placeholder = target?.user || "root";
+  el("loginPort").value = profile?.port || "";
+  el("loginPort").placeholder = target?.port || "22";
+  el("loginPassword").value = "";
 
+  el("bootstrapUser").value = config?.username || profile?.username || "";
+  el("bootstrapUser").placeholder = target?.user || "root";
+  el("bootstrapPort").value = config?.port || profile?.port || "";
+  el("bootstrapPort").placeholder = target?.port || "22";
+  el("bootstrapIdentity").value = config?.identityFile || "";
+  el("bootstrapPassword").value = "";
+  el("bootstrapStatus").textContent = "";
+}
+function preferredConfigTab(target) {
+  if (profiles.has(host)) return "password";
+  const cfg = target?.keyConfig;
+  if (cfg && (cfg.username || cfg.port || cfg.identityFile || target?.identityHint)) {
+    return "key";
+  }
+  return "bootstrap";
+}
+async function setHost(h) {
+  currentTarget = null;
   if (host !== h) {
     el("transcript").replaceChildren();
     entries.clear();
@@ -218,6 +256,7 @@ async function setHost(h) {
   historyIndex = -1;
   draft = "";
   host = h;
+  fillAuthForms(null);
   showLoginCommand(null);
   el("editConfig").disabled = !h;
   el("terminalConnect").disabled = !h;
@@ -238,15 +277,23 @@ async function setHost(h) {
   try {
     const cfg = await api("target?host=" + encodeURIComponent(h));
     if (host === h) {
+      currentTarget = cfg;
+      if (cfg.authMode === "password" && cfg.passwordConfig) {
+        profiles.set(h, { host: h, ...cfg.passwordConfig });
+      } else {
+        profiles.delete(h);
+      }
       showLoginCommand(cfg.command);
-      showKeyConfig(cfg);
+      fillAuthForms(cfg);
+      const profile = profiles.get(h);
       el("target").textContent =
         (profile ? profile.username || "待填用户名" : cfg.user) +
         "@" +
         cfg.hostname +
         " · 端口 " +
         cfg.port +
-        " · 按操作连接";
+        " · " +
+        (profile ? "密码登录" : "公钥登录");
     }
   } catch (e) {
     fail(e);
@@ -506,13 +553,48 @@ for (const action of ["approve", "cancel"])
 for (const key of ["search", "day", "actor", "riskOnly"]) el(key).oninput = draw;
 el("editConfig").onclick = () => {
   if (!host) return;
-  el("configError").textContent = "";
-  el("keyStatus").textContent = "";
-  el("loginPassword").value = "";
+  fillAuthForms(currentTarget);
   el("connectionConfig").showModal();
-  el(profiles.has(host) ? "loginUser" : "keyUser").focus();
+  selectConfigTab(preferredConfigTab(currentTarget), true);
 };
 el("closeConfig").onclick = () => el("connectionConfig").close();
+
+el("bootstrapForm").onsubmit = async (event) => {
+  event.preventDefault();
+  const chosen = host;
+  el("configError").textContent = "";
+  el("bootstrapStatus").textContent = "正在通过密码写入公钥并验证免密登录…";
+  const button = el("bootstrapForm").querySelector("button");
+  button.disabled = true;
+  const password = el("bootstrapPassword").value;
+  el("bootstrapPassword").value = "";
+  try {
+    const result = await api("bootstrap-key", {
+      host: chosen,
+      username: el("bootstrapUser").value.trim(),
+      port: el("bootstrapPort").value.trim(),
+      password,
+      identityFile: el("bootstrapIdentity").value.trim(),
+    });
+    profiles.delete(chosen);
+    if (host === chosen) {
+      el("error").textContent = "";
+      await setHost(chosen);
+      selectConfigTab("key");
+      el("keyStatus").textContent =
+        "已完成公钥自动配置（" +
+        (result.generated ? "已自动生成专用密钥" : "已复用指定密钥") +
+        "），后续全部走公钥免密登录";
+    }
+  } catch (error) {
+    if (host === chosen) {
+      el("bootstrapStatus").textContent = "";
+      el("configError").textContent = error.message;
+    }
+  } finally {
+    button.disabled = false;
+  }
+};
 
 el("keyLoginForm").onsubmit = async (event) => {
   event.preventDefault();
@@ -527,10 +609,11 @@ el("keyLoginForm").onsubmit = async (event) => {
       port: el("keyPort").value.trim(),
       identityFile: el("keyIdentity").value.trim(),
     });
+    profiles.delete(chosen);
     if (host === chosen) {
       el("error").textContent = "";
       await setHost(chosen);
-      el("keyStatus").textContent = "已保存";
+      el("keyStatus").textContent = "已保存，当前使用公钥登录";
     }
   } catch (error) {
     if (host === chosen) el("configError").textContent = error.message;
@@ -541,15 +624,19 @@ el("keyLoginForm").onsubmit = async (event) => {
 el("loginForm").onsubmit = async (e) => {
   e.preventDefault();
   const chosen = host,
-    username = el("loginUser").value.trim();
+    username = el("loginUser").value.trim(),
+    port = el("loginPort").value.trim(),
+    password = el("loginPassword").value;
   el("configError").textContent = "";
+  el("loginPassword").value = "";
   try {
     await api("login", {
       host: chosen,
       username,
-      password: el("loginPassword").value,
+      port,
+      password,
     });
-    profiles.set(chosen, { host: chosen, username, ready: true });
+    profiles.set(chosen, { host: chosen, username, port, ready: true });
     if (host === chosen) {
       el("error").textContent = "";
       await setHost(chosen);

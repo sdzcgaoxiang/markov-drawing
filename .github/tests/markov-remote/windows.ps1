@@ -87,7 +87,19 @@ try {
     Check ($LASTEXITCODE -eq 0) 'DPAPI lookup failed'
     $readback = & $helper 'password:'
     Check ($readback -ceq $secret) 'DPAPI askpass round trip failed'
-    Write-Host 'Windows panel, SSH exec, SFTP round trip, ConPTY, and DPAPI checks passed.'
+
+    $boot = Post 'bootstrap-key' @{host='127.0.0.1';username='fixture';port=[string]$port;password='bootstrap-pass-123'}
+    Check ($boot.bootstrapped -eq $true -and $boot.authMode -eq 'publickey') 'Bootstrap key setup failed'
+    Check (Test-Path $boot.identityFile) 'Generated private key missing'
+    $bootOp = Manage exec 127.0.0.1 probe | ConvertFrom-Json
+    Check ((Wait-Operation $bootOp).Trim() -eq 'exec-ok') 'Bootstrapped publickey exec failed'
+
+    $pwLogin = Post 'login' @{host='127.0.0.1';username='fixture';port=[string]$port;password='bootstrap-pass-123'}
+    Check ($pwLogin.ready -eq $true -and $pwLogin.authMode -eq 'password') 'New-host password login config failed'
+    $pwOp = Manage exec 127.0.0.1 probe | ConvertFrom-Json
+    Check ((Wait-Operation $pwOp).Trim() -eq 'exec-ok') 'Password-mode SSH exec failed'
+
+    Write-Host 'Windows panel, SSH exec, SFTP round trip, ConPTY, DPAPI, bootstrap-key, and password-mode checks passed.'
 } finally {
     Stop-Process -Id $fixture.Id -ErrorAction SilentlyContinue
     Get-NetTCPConnection -LocalPort $env:MARKOV_SSH_PORT -State Listen -ErrorAction SilentlyContinue |

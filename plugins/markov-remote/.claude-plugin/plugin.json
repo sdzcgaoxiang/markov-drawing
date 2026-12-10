@@ -1,7 +1,7 @@
 {
   "name": "markov-remote",
   "description": "SSH 服务器管理、共享终端、文件传输与操作审计",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "author": {
     "name": "Markov"
   }

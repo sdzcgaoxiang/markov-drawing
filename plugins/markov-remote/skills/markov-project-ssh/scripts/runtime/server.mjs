@@ -9,6 +9,7 @@ import { DatabaseSync } from "node:sqlite";
 import { pipeline } from "node:stream";
 import { createRiskAudit } from "./risk-audit.mjs";
 import { attachTerminals, serveTerminal } from "./terminal-server.mjs";
+import { bootstrapPublicKey } from "./bootstrap-key.mjs";
 
 const project = process.cwd();
 const root =
@@ -35,10 +36,13 @@ for (const suffix of ["-wal", "-shm"]) {
     if (error.code !== "ENOENT") throw error;
   }
 }
-db.exec(`CREATE TABLE IF NOT EXISTS password_hosts(host TEXT PRIMARY KEY, username TEXT);
+db.exec(`CREATE TABLE IF NOT EXISTS password_hosts(host TEXT PRIMARY KEY, username TEXT, port TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS key_hosts(
   host TEXT PRIMARY KEY, username TEXT NOT NULL, port TEXT NOT NULL, identityFile TEXT NOT NULL
 );`);
+if (!db.prepare("PRAGMA table_info(password_hosts)").all().some((col) => col.name === "port")) {
+  db.exec("ALTER TABLE password_hosts ADD COLUMN port TEXT NOT NULL DEFAULT ''");
+}
 db.exec(`CREATE TABLE IF NOT EXISTS host_list(host TEXT PRIMARY KEY, label TEXT NOT NULL DEFAULT '', removed INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS host_changes(host TEXT, action TEXT, label TEXT, time INTEGER);
 INSERT OR IGNORE INTO host_list(host) SELECT host FROM password_hosts;
@@ -49,29 +53,33 @@ const listHosts = () =>
     .all();
 const windows = process.platform === "win32";
 const helperSource = fileURLToPath(new URL(windows ? "windows-credential.cs" : "keychain.c", import.meta.url));
-const helper = path.join(root, "bin", windows ? "markov-ssh-credential.exe" : "markov-ssh-keychain");
-fs.mkdirSync(path.dirname(helper), { recursive: true, mode: 0o700 });
-if (
-  !fs.existsSync(helper) ||
-  fs.statSync(helperSource).mtimeMs > fs.statSync(helper).mtimeMs
-) {
-  const tmp = helper + "." + process.pid + (windows ? ".exe" : "");
-  if (windows) {
-    const compiler = path.join(process.env.SystemRoot, "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe");
-    execFileSync(compiler, ["/nologo", "/target:exe", "/reference:System.Security.dll", "/out:" + tmp, helperSource], { windowsHide: true });
-  } else {
-    execFileSync("/usr/bin/clang", [
-      "-Wno-deprecated-declarations",
-      "-framework",
-      "Security",
-      "-framework",
-      "CoreFoundation",
-      helperSource,
-      "-o",
-      tmp,
-    ]);
+const helper =
+  process.env.MARKOV_SSH_KEYCHAIN_HELPER ||
+  path.join(root, "bin", windows ? "markov-ssh-credential.exe" : "markov-ssh-keychain");
+if (!process.env.MARKOV_SSH_KEYCHAIN_HELPER) {
+  fs.mkdirSync(path.dirname(helper), { recursive: true, mode: 0o700 });
+  if (
+    !fs.existsSync(helper) ||
+    fs.statSync(helperSource).mtimeMs > fs.statSync(helper).mtimeMs
+  ) {
+    const tmp = helper + "." + process.pid + (windows ? ".exe" : "");
+    if (windows) {
+      const compiler = path.join(process.env.SystemRoot, "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe");
+      execFileSync(compiler, ["/nologo", "/target:exe", "/reference:System.Security.dll", "/out:" + tmp, helperSource], { windowsHide: true });
+    } else {
+      execFileSync("/usr/bin/clang", [
+        "-Wno-deprecated-declarations",
+        "-framework",
+        "Security",
+        "-framework",
+        "CoreFoundation",
+        helperSource,
+        "-o",
+        tmp,
+      ]);
+    }
+    fs.renameSync(tmp, helper);
   }
-  fs.renameSync(tmp, helper);
 }
 const accountFor = (host, username) => username + "@" + host;
 function hasPassword(host, username) {
@@ -79,6 +87,7 @@ function hasPassword(host, username) {
   try {
     execFileSync(helper, ["exists", accountFor(host, username)], {
       stdio: "ignore",
+      windowsHide: true,
     });
     return true;
   } catch (error) {
@@ -87,7 +96,9 @@ function hasPassword(host, username) {
   }
 }
 const profileFor = (host) =>
-  db.prepare("select username from password_hosts where host=?").get(host);
+  db.prepare("select username, port from password_hosts where host=?").get(host);
+const savePasswordProfile = db.prepare(`INSERT INTO password_hosts(host, username, port) VALUES (?, ?, ?)
+  ON CONFLICT(host) DO UPDATE SET username=excluded.username, port=excluded.port`);
 const readKeyConfig = db.prepare("SELECT username, port, identityFile FROM key_hosts WHERE host=?");
 const saveKeyConfig = db.prepare(`INSERT INTO key_hosts VALUES (?, ?, ?, ?)
   ON CONFLICT(host) DO UPDATE SET username=excluded.username, port=excluded.port,
@@ -172,13 +183,14 @@ function sshConnection(host) {
         "-o",
         "BatchMode=no",
         "-o",
-        "PreferredAuthentications=password",
+        "PreferredAuthentications=password,keyboard-interactive",
         "-o",
         "NumberOfPasswordPrompts=1",
         "-o",
         "StrictHostKeyChecking=accept-new",
         "-o",
         "User=" + profile.username,
+        ...(profile.port ? ["-o", "Port=" + profile.port] : []),
       ]
     : ["-o", "BatchMode=yes", ...publicKeyOptions(readKeyConfig.get(host))];
   opts.push("-o", "ConnectTimeout=8");
@@ -293,13 +305,19 @@ const server = http.createServer(async (req, res) => {
       const username = profile?.username;
       const keyConfig = profile ? null : readKeyConfig.get(host);
       const keyOptions = publicKeyOptions(keyConfig);
-      const loginOptions = username ? ["-l", username] : keyOptions;
+      const loginOptions = profile
+        ? [
+            ...(username ? ["-l", username] : []),
+            ...(profile.port ? ["-p", profile.port] : []),
+          ]
+        : keyOptions;
       const cfg = execFileSync("ssh", ["-G", ...loginOptions, host], {
         encoding: "utf8",
         stdio: ["ignore", "pipe", "ignore"],
         timeout: 3000,
+        windowsHide: true,
       });
-      const lines = cfg.split("\n");
+      const lines = cfg.split(/\r?\n/);
       const target = Object.fromEntries(
         lines
           .filter((line) => /^(hostname|user|port) /.test(line))
@@ -308,11 +326,12 @@ const server = http.createServer(async (req, res) => {
       const identities = lines
         .filter((line) => line.startsWith("identityfile "))
         .map((line) => line.slice("identityfile ".length));
+      const effectivePort = profile?.port || keyConfig?.port || target.port;
       let command = ["ssh", ...keyOptions, host].map(shellArgument).join(" ");
       if (profile) {
         command = username
           ? [
-              "ssh", "-p", target.port,
+              "ssh", "-p", effectivePort,
               "-o", "PreferredAuthentications=password",
               "-o", "PubkeyAuthentication=no",
               "-l", username, host,
@@ -322,8 +341,16 @@ const server = http.createServer(async (req, res) => {
       return send({
         ...target,
         user: username || keyConfig?.username || target.user,
-        port: keyConfig?.port || target.port,
+        port: effectivePort,
+        authMode: profile ? "password" : "publickey",
         command,
+        passwordConfig: profile
+          ? {
+              username: profile.username || "",
+              port: profile.port || "",
+              ready: hasPassword(host, profile.username),
+            }
+          : null,
         keyConfig: profile ? null : {
           username: keyConfig?.username || "",
           port: keyConfig?.port || "",
@@ -335,7 +362,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && u.pathname === "/api/password-hosts")
       return send(
         db
-          .prepare("select host,username from password_hosts order by rowid")
+          .prepare("select host, username, port from password_hosts order by rowid")
           .all()
           .map((row) => ({
             ...row,
@@ -414,22 +441,28 @@ const server = http.createServer(async (req, res) => {
       return send(listHosts());
     }
     if (req.method === "POST" && u.pathname === "/api/login") {
-      const { host, username, password } = body;
+      const { host, username, password, port = "" } = body;
+      const portText = port === undefined || port === null ? "" : String(port).trim();
       if (
         !validHost(host) ||
-        !profileFor(host) ||
+        !activeHost.get(host) ||
         typeof username !== "string" ||
         !/^[-a-zA-Z0-9_.@]+$/.test(username) ||
+        (portText && (!/^\d{1,5}$/.test(portText) || Number(portText) < 1 || Number(portText) > 65535)) ||
         typeof password !== "string" ||
         !password.length ||
         /[\x00\r\n]/.test(password)
-      )
-        return send("请填写有效的用户名与密码", 400);
+      ) {
+        delete body.password;
+        return send("请填写有效的用户名、端口与密码", 400);
+      }
+      const normalizedPort = portText ? String(Number(portText)) : "";
       const secret = Buffer.from(password, "utf8");
       try {
         execFileSync(helper, ["store", accountFor(host, username)], {
           input: secret,
           stdio: ["pipe", "ignore", "pipe"],
+          windowsHide: true,
         });
       } catch {
         return send("无法保存凭据，请检查当前用户的凭据存储。", 400);
@@ -437,16 +470,65 @@ const server = http.createServer(async (req, res) => {
         secret.fill(0);
         delete body.password;
       }
-      db.prepare("update password_hosts set username=? where host=?").run(
-        username,
+      savePasswordProfile.run(host, username, normalizedPort);
+      return send({
+        ready: true,
+        authMode: "password",
         host,
-      );
-      return send({ ready: true });
+        username,
+        port: normalizedPort,
+      });
+    }
+    if (req.method === "POST" && u.pathname === "/api/bootstrap-key") {
+      const { host, username, password, port = "", identityFile = "" } = body;
+      const portText = port === undefined || port === null ? "" : String(port).trim();
+      if (
+        !validHost(host) ||
+        !activeHost.get(host) ||
+        typeof username !== "string" ||
+        !/^[-a-zA-Z0-9_.@]+$/.test(username) ||
+        (portText && (!/^\d{1,5}$/.test(portText) || Number(portText) < 1 || Number(portText) > 65535)) ||
+        typeof identityFile !== "string" ||
+        identityFile.length > 4096 ||
+        /[\x00\r\n]/.test(identityFile) ||
+        typeof password !== "string" ||
+        !password.length ||
+        /[\x00\r\n]/.test(password)
+      ) {
+        delete body.password;
+        return send("请填写有效的用户名、端口、密码或私钥路径", 400);
+      }
+      const normalizedPort = portText ? String(Number(portText)) : "";
+      const rawPassword = password;
+      delete body.password;
+      const result = await bootstrapPublicKey({
+        root,
+        nativeHelper: helper,
+        host,
+        username,
+        port: normalizedPort,
+        password: rawPassword,
+        identityFile: identityFile.trim(),
+      });
+      db.exec("BEGIN");
+      try {
+        saveKeyConfig.run(host, result.username, result.port, result.identityFile);
+        db.prepare("DELETE FROM password_hosts WHERE host=?").run(host);
+        db.exec("COMMIT");
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
+      }
+      return send({
+        bootstrapped: true,
+        authMode: "publickey",
+        ...result,
+      });
     }
     if (req.method === "POST" && u.pathname === "/api/key-config") {
       const { host, username, port, identityFile } = body;
-      if (!validHost(host) || !activeHost.get(host) || profileFor(host)) {
-        return send("请选择支持公钥登录的服务器", 400);
+      if (!validHost(host) || !activeHost.get(host)) {
+        return send("请选择已添加的服务器", 400);
       }
       if (
         typeof username !== "string" || !/^[-a-zA-Z0-9_.@]{0,255}$/.test(username) ||
@@ -464,12 +546,20 @@ const server = http.createServer(async (req, res) => {
       if (file && (!path.isAbsolute(file) || !fs.statSync(file, { throwIfNoEntry: false })?.isFile())) {
         return send("请填写存在的本机私钥文件路径", 400);
       }
-      if (username || port || file) {
-        saveKeyConfig.run(host, username, port ? String(Number(port)) : "", file);
-      } else {
-        db.prepare("DELETE FROM key_hosts WHERE host=?").run(host);
+      db.exec("BEGIN");
+      try {
+        db.prepare("DELETE FROM password_hosts WHERE host=?").run(host);
+        if (username || port || file) {
+          saveKeyConfig.run(host, username, port ? String(Number(port)) : "", file);
+        } else {
+          db.prepare("DELETE FROM key_hosts WHERE host=?").run(host);
+        }
+        db.exec("COMMIT");
+      } catch (error) {
+        db.exec("ROLLBACK");
+        throw error;
       }
-      return send({ saved: true });
+      return send({ saved: true, authMode: "publickey" });
     }
     const actor = body.actor === "agent" ? "agent" : "human";
     if (req.method === "POST" && u.pathname === "/api/ops") {

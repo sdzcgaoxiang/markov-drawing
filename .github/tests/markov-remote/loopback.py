@@ -2,6 +2,7 @@
 import asyncio
 import json
 import logging
+import re
 import sys
 from pathlib import Path
 
@@ -13,6 +14,8 @@ root = Path(sys.argv[1])
 client_key = asyncssh.generate_private_key("ssh-ed25519")
 host_key = asyncssh.generate_private_key("ssh-ed25519")
 client_key.write_private_key(root / "client key")
+authorized_keys = {client_key.convert_to_public()}
+BOOTSTRAP_PASSWORD = "bootstrap-pass-123"
 
 
 class Server(asyncssh.SSHServer):
@@ -20,7 +23,13 @@ class Server(asyncssh.SSHServer):
         return True
 
     def validate_public_key(self, username, key):
-        return username == "fixture" and key == client_key.convert_to_public()
+        return username == "fixture" and key in authorized_keys
+
+    def password_auth_supported(self):
+        return True
+
+    def validate_password(self, username, password):
+        return username == "fixture" and password == BOOTSTRAP_PASSWORD
 
 
 class FileServer(asyncssh.SFTPServer):
@@ -31,7 +40,18 @@ class FileServer(asyncssh.SFTPServer):
 
 async def respond(process):
     if process.command:
-        process.stdout.write("exec-ok\n")
+        if "authorized_keys" in process.command:
+            match = re.search(r"k='([^']+)'", process.command)
+            if not match:
+                process.stderr.write("missing public key\n")
+                process.exit(1)
+                return
+            authorized_keys.add(asyncssh.import_public_key(match.group(1)))
+            process.stdout.write("key-installed\n")
+        elif "markov-key-ok" in process.command:
+            process.stdout.write("markov-key-ok")
+        else:
+            process.stdout.write("exec-ok\n")
     else:
         process.stdout.write("session-ready\n")
         async for line in process.stdin:

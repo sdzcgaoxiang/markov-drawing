@@ -373,7 +373,15 @@
       border: 1px solid #ccd5ce;
       border-radius: 12px;
       min-width: min(340px, 90vw);
+      max-width: min(580px, 94vw);
       padding: 24px;
+    }
+    #authModeTabs {
+      margin: 12px 0 14px;
+    }
+    #authModeTabs button {
+      padding: 6px 11px;
+      font-size: 13px;
     }
     dialog::backdrop {
       background: #15241d66;
@@ -437,14 +445,41 @@
           <h2>编辑配置</h2>
           <button id="closeConfig" type="button">关闭</button>
         </div>
+        <div id="authModeTabs" class="row" role="tablist" aria-label="认证方式">
+          <button id="tabBootstrap" type="button" data-tab="bootstrap" aria-pressed="false">首次密码自动配公钥（推荐）</button>
+          <button id="tabKey" type="button" data-tab="key" aria-pressed="false">公钥登录配置</button>
+          <button id="tabPassword" type="button" data-tab="password" aria-pressed="false">密码登录配置</button>
+        </div>
         <p id="configError" role="alert"></p>
+      <div id="bootstrapPanel" hidden>
+        <h3>首次密码登录并自动配置公钥</h3>
+        <p class="muted">用本次密码登录一次服务器，自动生成或复用本机密钥并写入远端 <code>~/.ssh/authorized_keys</code>，验证免密成功后自动切为公钥登录；密码仅在内存中一次性使用，不落盘、不保留。</p>
+        <form id="bootstrapForm" autocomplete="off">
+          <div class="row">
+            <label>SSH 用户名<input id="bootstrapUser" maxlength="255" spellcheck="false" required></label>
+            <label>SSH 端口<input id="bootstrapPort" type="number" min="1" max="65535"></label>
+          </div>
+          <label for="bootstrapPassword">首次登录密码</label>
+          <input id="bootstrapPassword" type="password" autocomplete="off" required>
+          <label for="bootstrapIdentity">本机私钥路径（留空自动生成专用 Ed25519 密钥）</label>
+          <input id="bootstrapIdentity" maxlength="4096" spellcheck="false" placeholder="留空自动生成（推荐）">
+          <p class="row">
+            <button type="submit" class="primary">密码登录并自动配置公钥</button>
+            <output id="bootstrapStatus" aria-live="polite"></output>
+          </p>
+        </form>
+      </div>
       <div id="loginPanel" hidden>
         <h3>密码登录配置</h3>
         <p id="loginStatus"></p>
+        <p class="muted">仅当目标服务器禁用公钥认证时使用；常规服务器建议切到「首次密码自动配公钥（推荐）」。</p>
         <form id="loginForm">
           <div class="row">
             <label
               >SSH 用户名<input id="loginUser" autocomplete="username" required
+            /></label>
+            <label
+              >SSH 端口<input id="loginPort" type="number" min="1" max="65535"
             /></label>
             <label
               >SSH 密码<input
@@ -469,7 +504,7 @@
             <button type="submit">保存配置</button>
             <output id="keyStatus" aria-live="polite"></output>
           </p>
-          <p>留空沿用本机 OpenSSH 配置。</p>
+          <p class="muted">保存后将使用公钥免密登录；留空沿用本机 OpenSSH 配置。</p>
         </form>
       </div>
       </dialog>

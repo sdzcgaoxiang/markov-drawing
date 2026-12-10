@@ -48,6 +48,107 @@ async function ensure() {
   }
   throw Error("管理台启动失败，查看 " + data + "/service.log");
 }
+function parseFlags(argv) {
+  const options = {};
+  for (let i = 0; i < argv.length; i++) {
+    const flag = argv[i];
+    if (["--user", "-u"].includes(flag) && argv[i + 1] !== undefined) {
+      options.username = argv[++i];
+    } else if (["--port", "-p"].includes(flag) && argv[i + 1] !== undefined) {
+      options.port = argv[++i];
+    } else if (["--identity", "-i"].includes(flag) && argv[i + 1] !== undefined) {
+      options.identityFile = argv[++i];
+    } else {
+      throw Error("未知参数: " + flag);
+    }
+  }
+  return options;
+}
+
+async function readPasswordFromStdin() {
+  if (!process.stdin.isTTY) {
+    const chunks = [];
+    for await (const chunk of process.stdin) chunks.push(chunk);
+    const text = Buffer.concat(chunks).toString("utf8").replace(/\r?\n$/, "");
+    if (!text) throw Error("请通过标准输入提供 SSH 密码");
+    return text;
+  }
+  process.stderr.write("SSH 密码: ");
+  return new Promise((resolve, reject) => {
+    let value = "";
+    const stdin = process.stdin;
+    stdin.setRawMode(true);
+    stdin.resume();
+    stdin.setEncoding("utf8");
+    function cleanup() {
+      stdin.setRawMode(false);
+      stdin.pause();
+      stdin.off("data", onData);
+    }
+    function onData(chunk) {
+      for (const ch of chunk) {
+        if (ch === "\u0003") {
+          cleanup();
+          process.stderr.write("\n");
+          reject(Error("已取消输入密码"));
+          return;
+        }
+        if (ch === "\r" || ch === "\n") {
+          cleanup();
+          process.stderr.write("\n");
+          if (!value) reject(Error("密码不能为空"));
+          else resolve(value);
+          return;
+        }
+        if (ch === "\u007f" || ch === "\b") {
+          value = value.slice(0, -1);
+          continue;
+        }
+        value += ch;
+      }
+    }
+    stdin.on("data", onData);
+  });
+}
+
+async function hostCommand([action, targetHost, ...rest]) {
+  if (action === "list") return api("hosts");
+  if (action === "add" && targetHost) {
+    return api("hosts", { action: "add", host: targetHost });
+  }
+  if (action === "target" && targetHost) {
+    return api("target?host=" + encodeURIComponent(targetHost));
+  }
+  if (action === "key-config" && targetHost) {
+    const { username = "", port = "", identityFile = "" } = parseFlags(rest);
+    await api("hosts", { action: "add", host: targetHost });
+    return api("key-config", { host: targetHost, username, port, identityFile });
+  }
+  if (action === "bootstrap-key" && targetHost) {
+    const { username = "", port = "", identityFile = "" } = parseFlags(rest);
+    if (!username) throw Error("请通过 --user 指定 SSH 用户名");
+    const password = await readPasswordFromStdin();
+    await api("hosts", { action: "add", host: targetHost });
+    return api("bootstrap-key", {
+      host: targetHost,
+      username,
+      port,
+      password,
+      identityFile,
+    });
+  }
+  if (action === "login" && targetHost) {
+    const { username = "", port = "" } = parseFlags(rest);
+    if (!username) throw Error("请通过 --user 指定 SSH 用户名");
+    const password = await readPasswordFromStdin();
+    await api("hosts", { action: "add", host: targetHost });
+    return api("login", { host: targetHost, username, port, password });
+  }
+  throw Error(
+    "用法: host list | add HOST | target HOST | bootstrap-key HOST --user USER [--port PORT] [--identity FILE] | key-config HOST [--user USER] [--port PORT] [--identity FILE] | login HOST --user USER [--port PORT]",
+  );
+}
+
 async function terminal([action, first, second]) {
   if (action === "status") return api("terminal");
   if (action === "mode" && first) return api("terminal/mode", { mode: first });
@@ -78,6 +179,7 @@ async function run() {
     console.log(base);
     return;
   }
+  if (verb === "host") return hostCommand(args);
   if (verb === "terminal") return terminal(args);
   if (verb === "list") return api("ops");
   if (verb === "cancel") return api("ops/" + args[0] + "/cancel", {});
@@ -100,7 +202,7 @@ async function run() {
     (verb === "upload" && !b)
   )
     throw Error(
-      '用法: open | start | list | show ID | cancel ID | terminal ACTION | exec HOST "COMMAND" | upload HOST LOCAL REMOTE | download HOST REMOTE',
+      '用法: open | start | host ACTION | list | show ID | cancel ID | terminal ACTION | exec HOST "COMMAND" | upload HOST LOCAL REMOTE | download HOST REMOTE',
     );
   return api("ops", {
     host,
