@@ -19,11 +19,12 @@ before(async () => {
   dir = await fs.mkdtemp(path.join(os.tmpdir(), "markov-terminal-"));
   const fakeSsh = path.join(dir, "ssh");
   await fs.writeFile(fakeSsh, '#!/bin/sh\n' +
-    'for arg do last=$arg; done\n' +
+    'for arg do prev=$last; last=$arg; done\n' +
     'if [ "$1" = -G ]; then\n' +
     '    printf "hostname test.example\\nuser shell-user\\nport 2222\\n"\n' +
     '    exit\n' +
     'fi\n' +
+    'case "$last" in "sh -c "*) if [ "$prev" = tree-host ]; then export SHELL=/bin/zsh ZDOTDIR="$MARKOV_SSH_DATA"; exec /bin/sh -c "$last"; fi; last=$prev;; esac\n' +
     'if [ "$last" = key-config-host ]; then\n' +
     '    printf "SSH_OPTION %s\\n" "$@"\n' +
     '    exec /bin/sh -i\n' +
@@ -34,6 +35,25 @@ before(async () => {
     'fi\n' +
     'exec /bin/sh -c "$last"\n', { mode: 0o700 });
 
+  await fs.writeFile(path.join(dir, "scp"), `#!/bin/sh
+for arg do prev=$last; last=$arg; done
+case "$prev" in
+  *:/missing) printf 'scp: /missing: No such file or directory\\n' >&2; exit 1 ;;
+  *:/no-output) exit 0 ;;
+  *:/denied) printf 'scp: Permission denied\\n' >&2; exit 1 ;;
+  *:/empty) : > "$last" ;;
+  *:/mnt/*) printf '%s' "$prev" > "$last" ;;
+  *) test "$last" = "test-host:/mnt/upload.txt" ;;
+esac
+`, { mode: 0o700 });
+
+  // Simulate an existing installation's audit schema.
+  await fs.mkdir(path.join(dir, "audit"));
+  const legacy = new DatabaseSync(path.join(dir, "audit", "audit.sqlite"));
+  legacy.exec("CREATE TABLE events(id INTEGER PRIMARY KEY,op TEXT,time INTEGER,actor TEXT,message TEXT);" +
+    "CREATE TABLE ops(id TEXT PRIMARY KEY,host TEXT,actor TEXT,kind TEXT,cmd TEXT,local TEXT,remote TEXT,task TEXT,status TEXT,start INTEGER,end INTEGER,code INTEGER);" +
+    "INSERT INTO ops(id,host,cmd,status) VALUES('abcd','test-host','old command','success')");
+  legacy.close();
   const reservation = net.createServer().listen(0, "127.0.0.1");
   await once(reservation, "listening");
   const { port } = reservation.address();
@@ -236,23 +256,52 @@ test("editable public-key settings drive the displayed command and persistent SS
   assert.match(html, /公钥登录配置/);
 });
 
-test("Agent and page share one terminal across mode switches", async (t) => {
+function runCli(args, review = false) {
   const url = new URL(origin);
-  const agent = (action, ...args) => new Promise((resolve, reject) => {
+  return new Promise((resolve, reject) => {
     const cli = spawn(process.execPath,
-      [fileURLToPath(new URL("../manage.mjs", import.meta.url)), "terminal", action, ...args],
-      { env: { ...process.env, MARKOV_SSH_PORT: url.port }, stdio: ["ignore", "pipe", "pipe"] });
+      [fileURLToPath(new URL("../manage.mjs", import.meta.url)), ...args],
+      { env: { ...process.env, MARKOV_SSH_PORT: url.port, MARKOV_SSH_REVIEW: review ? "1" : "0" }, stdio: ["ignore", "pipe", "pipe"] });
     let output = "";
     let error = "";
     cli.stdout.setEncoding("utf8").on("data", (data) => { output += data; });
     cli.stderr.setEncoding("utf8").on("data", (data) => { error += data; });
     cli.on("error", reject);
-    cli.on("close", (code) => code === 0 ? resolve(output) : reject(new Error(error)));
+    cli.on("close", code => resolve({ code, output, error }));
   });
+}
+
+async function manage(...args) {
+  const { code, output, error } = await runCli(args, true);
+  if (code) throw Error(error);
+  return output;
+}
+
+test("purpose is optional, validated, and supported for commands and both transfers", async () => {
+  const previous = (await (await fetch(origin + "/api/ops")).json()).find(op => op.id === "abcd");
+  assert.equal(previous.purpose, "");
+  for (const purpose of [34, "中\n断", "\x1b[2J", "a".repeat(241)]) {
+    const res = await fetch(origin + "/api/ops", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ host, cmd: "true", purpose }),
+    });
+    assert.equal(res.status, 400);
+  }
+  await assert.rejects(manage("exec", host, "true", "--purpose"), /--purpose/);
+  for (const args of [["exec", host, "printf ok"], ["upload", host, "file", "/tmp/file"], ["download", host, "/tmp/file"]]) {
+    const op = JSON.parse(await manage(...args, "--purpose", "  验证操作目的  "));
+    assert.equal(op.purpose, "验证操作目的");
+    const details = await (await fetch(origin + "/api/ops/" + op.id)).json();
+    assert.equal(details.events[0].purpose, op.purpose);
+  }
+});
+
+test("Agent and page share one terminal across mode switches", async (t) => {
+  const agent = (...args) => manage("terminal", ...args);
   const api = async (route) => (await fetch(origin + "/api/" + route)).json();
   const initial = await fetch(origin + "/api/terminal");
   assert.equal(initial.status, 200);
-  const connected = JSON.parse(await agent("connect", host));
+  const connected = JSON.parse(await agent("connect", host, "--purpose", "查看项目目录"));
   assert.equal(connected.mode, "persistent");
   const id = connected.session.id;
   assert.equal((await api("terminal")).session.id, id);
@@ -265,6 +314,30 @@ test("Agent and page share one terminal across mode switches", async (t) => {
   t.after(() => socket.terminate());
   await once(socket, "open");
   await until(() => screen.includes("test-shell> "), "shared shell prompt is missing");
+  const notes = [];
+  const annotated = new WebSocket(origin.replace("http:", "ws:") +
+    "/terminal/socket?session=" + id + "&purposes=1", { origin });
+  t.after(() => annotated.terminate());
+  annotated.on("message", (data, binary) => {
+    if (!binary) notes.push(JSON.parse(data).purpose);
+  });
+  await until(() => notes.length, "missing connection purpose on replay");
+  await agent("connect", host, "--purpose=继续检查");
+  const purpose = "列出当前目录，定位源码 $(echo hidden)";
+  await agent("exec", id, "printf hello", "--purpose", purpose);
+  await until(() => notes.length === 3, "missing realtime purpose");
+  assert.deepEqual(notes, ["查看项目目录", "继续检查", purpose]);
+  assert.ok(!(await agent("read", id)).includes("定位源码"));
+  assert.ok(!screen.includes("定位源码"));
+  const match = (await api("ops?search=" + encodeURIComponent("定位源码"))).find(row => row.id === id);
+  assert.equal(match.matching_purpose, purpose);
+  assert.equal(match.matching_command, "printf hello");
+  const commandMatch = (await api("ops?search=hello&actor=agent")).find(row => row.id === id);
+  assert.equal(commandMatch.matching_purpose, purpose);
+  const detail = await api("ops/" + id);
+  const note = detail.events.find(row => row.purpose === purpose);
+  assert.equal(note.message, "提交命令 printf hello");
+  assert.ok(note.output_offset > 0);
   const conflict = await fetch(origin + "/api/terminal/connect", {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ host: "key-config-host" }),
@@ -433,4 +506,158 @@ test("high-risk rules are editable, optional and shared by both command modes", 
   assert.match(html, /id="riskAuditEnabled"/);
   assert.match(html, /id="riskAuditRules"/);
   assert.match(html, /id="riskOnly"/);
+});
+
+test("remote file view follows shell cwd, previews quoted paths and records individual command times", {
+  skip: process.platform !== "darwin" && "macOS zsh fixture",
+}, async (t) => {
+  const post = async (route, body) => {
+    const res = await fetch(origin + "/api/" + route, {
+      method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body),
+    });
+    const value = await res.json();
+    assert.ok(res.ok, JSON.stringify(value));
+    return value;
+  };
+  const folder = path.join(await fs.realpath(dir), "file tree ' demo");
+  await fs.mkdir(folder);
+  await fs.writeFile(path.join(folder, "sample.txt"), "preview text");
+  await post("hosts", {action:"add", host:"tree-host"});
+  const state = await post("terminal/connect", {host:"tree-host"});
+  const session = state.session.id;
+  t.after(() => post("terminal/disconnect", {session}));
+  const waitState = async predicate => {
+    for (let i = 0; i < 100; i++) {
+      const state = await (await fetch(origin + "/api/terminal")).json();
+      if (predicate(state.session)) return;
+      await delay(40);
+    }
+    assert.fail("waiting for shell prompt");
+  };
+  await waitState(s => s.cwd);
+  await post("terminal/cd", {session, path:folder});
+  await waitState(s => s.cwd === folder);
+  await post("terminal/exec", {session, line:"sleep 0.2 && mkdir created"});
+  await waitState(s => s.prompt >= 3);
+  const list = await post("terminal/files", {session, kind:"list", path:folder});
+  assert.deepEqual(list.entries.map(e => e.name), ["created", "sample.txt"]);
+  const file = await post("terminal/files", {session,kind:"preview",path:path.join(folder,"sample.txt")});
+  assert.equal(file.text, "preview text");
+  await post("terminal/exec", {session, line:"false"});
+  await waitState(s => s.prompt >= 4);
+  const log = await fs.readFile(path.join(dir,"audit","runs",session,"output.log"),"utf8");
+  assert.match(log, /退出码 1/);
+  assert.match(log, /\[开始 /);
+  const elapsed = [...log.matchAll(/\[耗时 ([\d.]+) 秒\]/g)].map(m => Number(m[1]));
+  assert.ok(elapsed.length >= 2 && elapsed.at(-2) >= 0.18, log);
+});
+
+test("reject rewritten remote paths before enqueuing through either CLI or API", async () => {
+  const list = async () => (await fetch(origin + "/api/ops")).json();
+  const before = await list();
+  const bad = "C:/Program Files/Git/mnt/report.csv";
+  await assert.rejects(manage("download", host, bad), /MSYS_NO_PATHCONV/);
+  await assert.rejects(manage("upload", host, "./input", bad), /POSIX/);
+  for (const remote of [bad, "/C:/tmp/file", "relative", "/mnt/../x", "\\\\server\\file", "/dir\nname"]) {
+    const res = await fetch(origin + "/api/ops", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ host, kind: "download", remote, review: true }),
+    });
+    assert.equal(res.status, 400, remote);
+  }
+  assert.equal((await list()).length, before.length);
+});
+
+test("wait verifies the downloaded file including empty files and prints its exact path", async () => {
+  for (const remote of ["//mnt//./test 结果.csv", "/empty"]) {
+    const { code, output, error } = await runCli(["download", host, remote, "--wait", "--purpose", "核对数据"]);
+    assert.equal(code, 0, error);
+    const op = JSON.parse(output);
+    assert.equal(op.status, "success");
+    assert.equal(op.remote, remote === "/empty" ? remote : "/mnt/test 结果.csv");
+    assert.equal(op.downloadPath, path.join(dir, "audit", "runs", op.id, "download"));
+    const data = await fs.readFile(op.downloadPath);
+    assert.equal(data.toString(), remote === "/empty" ? "" : host + ":" + op.remote);
+    assert.equal(op.downloadBytes, data.length);
+    assert.ok(error.includes(op.downloadPath));
+    const shown = await runCli(["show", op.id]);
+    assert.ok(shown.error.trim().split("\n").at(-1).includes(op.downloadPath));
+  }
+  const upload = await runCli(["upload", host, "input", "/mnt//upload.txt", "--wait"]);
+  assert.equal(upload.code, 0, upload.error);
+  assert.equal(JSON.parse(upload.output).status, "success");
+});
+
+test("failed downloads stay failed in the last line, JSON and show exit code", async () => {
+  for (const [remote, reason] of [["/missing", /找不到远端文件/], ["/denied", /访问被拒绝/], ["/no-output", /未生成本地下载文件/]]) {
+    const result = await runCli(["download", host, remote, "--wait"]);
+    const op = JSON.parse(result.output);
+    assert.equal(result.code, 1);
+    assert.equal(op.status, "failed");
+    assert.match(op.summary, reason);
+    const shown = await runCli(["show", op.id]);
+    assert.equal(shown.code, 1);
+    assert.match(shown.error.trim().split("\n").at(-1), reason);
+    assert.match(shown.error, /下载失败/);
+  }
+});
+
+test("submission, pending, timeout, unknown and confirmed completion are distinct", async () => {
+  const submit = await runCli(["exec", host, "printf ready; sleep 0.1; printf done"]);
+  assert.equal(submit.code, 0);
+  assert.match(submit.error, /尚未完成/);
+  const waited = await runCli(["wait", JSON.parse(submit.output).id]);
+  assert.equal(waited.output, "readydone");
+  assert.equal(waited.code, 0);
+  const pending = await runCli(["exec", host, "true", "--wait"], true);
+  assert.equal(pending.code, 3);
+  assert.match(pending.error, /审批/);
+  const failed = await runCli(["exec", host, "exit 7", "--wait"]);
+  assert.equal(failed.code, 1);
+  assert.match(failed.error, /退出码 7/);
+  const unknown = await runCli(["exec", host, "exit 255", "--wait"]);
+  assert.equal(unknown.code, 2);
+  assert.match(unknown.error, /结果未知/);
+  const timeout = await runCli(["exec", host, "sleep 2; printf finished", "--timeout", "1"]);
+  assert.equal(timeout.code, 124);
+  const resumed = await runCli(["wait", JSON.parse(timeout.output).id]);
+  assert.equal(resumed.code, 0);
+  assert.equal(resumed.output, "finished");
+});
+
+test("run reuses a single idle terminal and attributes only this command's output and status", {
+  skip: process.platform !== "darwin" && "macOS zsh fixture",
+}, async t => {
+  const inspect = async () => (await (await fetch(origin + "/api/terminal")).json()).session;
+  const post = (route, body) => fetch(origin + "/api/" + route, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  await post("hosts", {action:"add", host:"tree-host"});
+  const cwd = await fs.realpath(dir);
+  const run = (...args) => runCli(["run", "tree-host", ...args]);
+  const reviewed = await runCli(["run", "tree-host", "true"], true);
+  assert.match(reviewed.error, /审批/);
+  const first = await run("cd '" + cwd + "' && export MARKOV_VALUE=kept && echo FIRST-ONLY");
+  assert.equal(first.code, 0, first.error);
+  assert.match(first.output, /FIRST-ONLY/);
+  const session = (await inspect()).id;
+  t.after(() => post("terminal/disconnect", {session}));
+  const second = await run("printf '%s %s\\n' \"$MARKOV_VALUE\" \"$PWD\"", "--purpose", "确认共享环境");
+  assert.equal(second.code, 0, second.error);
+  assert.ok(second.output.includes("kept " + cwd), second.output);
+  assert.doesNotMatch(second.output, /FIRST-ONLY|确认共享环境/);
+  const failed = await run("false");
+  assert.equal(failed.code, 1);
+  assert.match(failed.error, /命令退出码 1/);
+  const conflict = await runCli(["run", host, "true"]);
+  assert.match(conflict.error, /其他主机/);
+  assert.equal((await inspect()).id, session);
+  const slow = await run("sleep 2", "--timeout", "1");
+  assert.equal(slow.code, 124);
+  assert.equal((await inspect()).ready, false);
+  const blocked = await run("echo NEVER-SENT");
+  assert.match(blocked.error, /未发送命令/);
+  const audit = await (await fetch(origin + "/api/ops/" + session)).json();
+  assert.ok(audit.events.some(e => e.purpose === "确认共享环境"));
+  assert.doesNotMatch(JSON.stringify(audit.events), /NEVER-SENT/);
 });

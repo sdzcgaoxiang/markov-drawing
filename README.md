@@ -98,6 +98,14 @@ Codex 上的旧版插件名为 `archify-markov`。刷新市场并安装 `markov-
 
 > 在我刚添加的主机上接入共享终端，查看磁盘使用情况，并告诉我在哪里可以看到这次操作记录。
 
+助手默认通过 `manage run HOST 'ls -la' --purpose '列出当前目录，寻找目标项目'` 执行命令。它会自动接入或复用共享持久化终端，沿用工作目录和环境变量，等待并返回本条命令的输出与退出码。遇到其他主机、终端忙碌或无可识别的空闲提示符时，保留现有会话并提示检查。
+
+助手可以给每条命令附上一句目的。说明会显示在命令上方，可通过「显示操作目的」开关隐藏。展开「操作时间线与审计」可按目的查找历史命令。连接、单次命令和文件传输也支持这个可选参数。
+
+确需隔离执行或审批时使用单次命令。单次命令和文件传输推荐加 `--wait`，例如 `manage download HOST '/mnt/data/report.csv' --wait`。下载成功后会显示本地文件的绝对路径和大小。省略 `--wait` 时，提交后用 `manage wait ID` 确认结果。远端文件使用 POSIX 绝对路径。Windows 优先用 PowerShell，Git Bash 下直接调用 Node 时请参考 [路径转换和结果核验说明](plugins/markov-remote/skills/markov-project-ssh/SKILL.md)。
+
+在共享终端执行 `cd` 后，右侧文件树会切到实际工作目录。点击目录展开，点击文本文件预览；选中条目后可复制名称或远程绝对路径。选择“在终端中打开”才会切换左侧 Shell 的目录。单次命令和共享终端都会显示命令开始时间、耗时和退出码。共享终端的逐条计时支持远端 Bash 4.4+ 或 Zsh，文件浏览还需要远端 Python 3。
+
 ### 维护说明
 
 新服务默认将操作记录和下载文件保存在本机用户目录的 `.markov-project-ssh/runs/` 下。要沿用已有数据目录，可在启动服务前设置 `MARKOV_SSH_DATA`。[插件版本](plugins/markov-remote/plugin.json) · [命令与配置说明](plugins/markov-remote/skills/markov-project-ssh/SKILL.md)

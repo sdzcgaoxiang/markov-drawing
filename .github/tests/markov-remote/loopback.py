@@ -39,7 +39,7 @@ class FileServer(asyncssh.SFTPServer):
 
 
 async def respond(process):
-    if process.command:
+    if process.command and not (process.term_type and "BASH_RC" in process.command):
         if "authorized_keys" in process.command:
             match = re.search(r"k='([^']+)'", process.command)
             if not match:

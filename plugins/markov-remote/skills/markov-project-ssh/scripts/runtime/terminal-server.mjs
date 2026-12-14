@@ -5,7 +5,11 @@ import pty from "node-pty";
 import WebSocket, { WebSocketServer } from "ws";
 import { createEchoedCommandAudit } from "./risk-audit.mjs";
 
+import { sessionCommand, shellOutput, shellQuote } from "./shell-session.mjs";
+import { readFiles } from "./remote-files.mjs";
+
 const assets = new Map([
+  ["/terminal/file-tree.mjs", ["file-tree.mjs", "text/javascript; charset=utf-8"]],
   ["/panel.mjs", ["panel.mjs", "text/javascript; charset=utf-8"]],
   ["/terminal/login-command.mjs", ["login-command.mjs", "text/javascript; charset=utf-8"]],
   ["/terminal/client.mjs", ["terminal-client.mjs", "text/javascript; charset=utf-8"]],
@@ -42,6 +46,7 @@ export function attachTerminals(server, origin, isHostAllowed, sshConnection, au
       epoch, revision, mode,
       session: session && {
         id: session.id, host: session.host, status: session.status, exitCode: session.exitCode,
+        cwd: session.cwd, prompt: session.prompt, ready: session.atPrompt,
       },
     };
   }
@@ -54,19 +59,21 @@ export function attachTerminals(server, origin, isHostAllowed, sshConnection, au
     return state();
   }
 
-  function connect(host, actor = "human") {
+  function connect(host, actor = "human", purpose = "") {
     if (!isHostAllowed(host)) throw new TerminalRequestError(404, "请选择已添加的服务器");
     if (session && session.status !== "ended") {
       if (session.host !== host || session.status === "closing") {
         throw new TerminalRequestError(409, "当前持久化终端连接着 " + session.host + "，请先断开");
       }
-      audit.event(session.id, actor, "接入持久化终端");
+      audit.event(session.id, actor, "接入持久化终端", purpose, session.bytes);
+      announce(session, purpose);
       return session;
     }
     const { opts, env } = sshConnection(host);
     const id = randomUUID();
     const args = [...opts, "-tt", host];
-    audit.start(id, host, actor, args);
+    if (process.env.MARKOV_SSH_PLAIN_TERMINAL !== "1") args.push(sessionCommand(id));
+    audit.start(id, host, actor, args, purpose);
     let terminal;
     try {
       terminal = pty.spawn(process.platform === "win32" ? "ssh.exe" : "ssh", args, {
@@ -82,14 +89,38 @@ export function attachTerminals(server, origin, isHostAllowed, sshConnection, au
       throw error;
     }
     const entry = {
-      id, host, terminal, clients: new Set(), status: "connected",
-      exitCode: null, buffer: Buffer.alloc(0), auditFailed: false,
+      id, host, terminal, connection: {opts, env}, clients: new Set(), status: "connected",
+      exitCode: null, bytes: 0, buffer: Buffer.alloc(0), auditFailed: false, cwd: null, prompt: 0, atPrompt: false, started: null,
       echo: createEchoedCommandAudit((actor, command) => audit.risk(id, actor, command)),
     };
     session = entry;
     revision++;
-    terminal.onData((chunk) => {
-      const data = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    const parse = shellOutput(id, (ms, cwd, code, offset) => {
+      entry.cwd = cwd.startsWith("/") ? cwd : null;
+      entry.prompt++;
+      entry.atPrompt = true;
+      const run = entry.run;
+      const completing = run?.status === "running";
+      if (completing) {
+        run.end = entry.bytes + offset;
+        run.code = run.start == null || run.interfered ? null : code ?? null;
+        run.status = run.code == null ? "unknown" : run.code === 0 ? "success" : "failed";
+      }
+      if (entry.started === null) return "";
+      const elapsed = Math.max(0, ms - entry.started);
+      entry.started = null;
+      if (completing) run.elapsed = Math.round(elapsed);
+      return "\r\n[耗时 " + (elapsed / 1000).toFixed(2) + " 秒]" + (code === undefined ? "" : " · 退出码 " + code) + "\r\n";
+    }, (ms, offset) => {
+      entry.started = ms;
+      entry.receivedStart = performance.now();
+      entry.atPrompt = false;
+      const label = "[开始 " + new Date(ms).toLocaleString("zh-CN", {hour12:false}) + "]\r\n";
+      if (entry.run?.status === "running") entry.run.start = entry.bytes + offset + Buffer.byteLength(label);
+      return label;
+    });
+    function publish(data) {
+      if (!data.length) return;
       if (entry.auditFailed) return;
       try {
         audit.append(id, data);
@@ -98,6 +129,7 @@ export function attachTerminals(server, origin, isHostAllowed, sshConnection, au
         failAudit(entry);
         return;
       }
+      entry.bytes += data.length;
       const buffer = Buffer.concat([entry.buffer, data]);
       entry.buffer = buffer.subarray(Math.max(0, buffer.length - 256 * 1024));
       for (const ws of entry.clients) {
@@ -105,12 +137,19 @@ export function attachTerminals(server, origin, isHostAllowed, sshConnection, au
         if (ws.bufferedAmount > 1024 * 1024) ws.terminate();
         else ws.send(data, { binary: true });
       }
-    });
+    }
+    terminal.onData(chunk => publish(parse(Buffer.from(chunk))));
     terminal.onExit(({ exitCode, signal }) => {
+      publish(parse(Buffer.alloc(0), true));
+      if (entry.started !== null) {
+        const seconds = ((performance.now() - entry.receivedStart) / 1000).toFixed(2);
+        publish(Buffer.from("\r\n[会话结束 · 已观测 " + seconds + " 秒]\r\n"));
+      }
       let outcome = "success";
       if (entry.auditFailed || signal || exitCode === 255) outcome = "unknown";
       if (exitCode !== 0 && outcome === "success") outcome = "failed";
       if (!entry.auditFailed && entry.status === "closing") outcome = "cancelled";
+      if (entry.run?.status === "running") entry.run.status = "unknown";
       entry.status = "ended";
       entry.exitCode = exitCode;
       entry.signal = signal;
@@ -141,16 +180,27 @@ export function attachTerminals(server, origin, isHostAllowed, sshConnection, au
     console.error("持久化终端审计写入失败 " + entry.id);
   }
 
-  function write(id, data, actor, message, { command, echo = false } = {}) {
+  // Only opted-in views receive annotations. SSH stdin and the transcript stay byte-for-byte separate.
+  function announce(entry, purpose) {
+    if (!purpose) return;
+    for (const ws of entry.clients) {
+      if (ws.purposes && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "purpose", purpose }));
+    }
+  }
+
+  function write(id, data, actor, message, { command, echo = false, purpose = "" } = {}) {
     const entry = current(id);
     if (entry.status !== "connected") throw new TerminalRequestError(409, "SSH 会话已结束或正在断开");
     try {
-      audit.event(id, actor, message);
+      entry.atPrompt = false;
+      audit.event(id, actor, message, purpose, purpose ? entry.bytes : null);
       if (command) audit.risk(id, actor, command);
     } catch {
       failAudit(entry);
       throw new TerminalRequestError(500, "持久化终端审计写入失败，会话已停止");
     }
+    announce(entry, purpose);
+    if (entry.run?.status === "running") entry.run.interfered = true;
     if (echo) entry.echo.expect(actor);
     entry.terminal.write(data);
   }
@@ -176,13 +226,14 @@ export function attachTerminals(server, origin, isHostAllowed, sshConnection, au
       rejectUpgrade(socket, 403);
       return;
     }
-    let entry;
+    let entry, purposes;
     try {
       const url = new URL(req.url, origin);
       if (url.pathname !== "/terminal/socket") {
         rejectUpgrade(socket, 404);
         return;
       }
+      purposes = url.searchParams.get("purposes") === "1";
       const id = url.searchParams.get("session");
       // Keep the previous local WebSocket address usable for existing clients.
       entry = id ? current(id) : connect(url.searchParams.get("host"));
@@ -191,7 +242,7 @@ export function attachTerminals(server, origin, isHostAllowed, sshConnection, au
       rejectUpgrade(socket, error.status || 400);
       return;
     }
-    sockets.handleUpgrade(req, socket, head, (ws) => subscribe(ws, entry));
+    sockets.handleUpgrade(req, socket, head, (ws) => subscribe(ws, entry, purposes, audit));
   });
 
   return {
@@ -199,14 +250,41 @@ export function attachTerminals(server, origin, isHostAllowed, sshConnection, au
     route(method, url, body) {
       const pathname = url.pathname;
       if (method === "GET" && pathname === "/api/terminal") return state();
+      if (method === "GET" && pathname === "/api/terminal/run") {
+        const entry = current(url.searchParams.get("session"));
+        const run = entry.run;
+        if (!run || run.id !== url.searchParams.get("id")) {
+          throw new TerminalRequestError(409, "此命令结果已被后续操作替换，请查看会话审计");
+        }
+        if (run.status === "running" || run.start == null || run.end == null) return { status: run.status };
+        const base = entry.bytes - entry.buffer.length;
+        const output = entry.buffer.subarray(Math.max(0, run.start - base), Math.max(0, run.end - base));
+        return { status: run.status, code: run.code, elapsed: run.elapsed,
+          output: output.toString("base64"), truncated: run.start < base };
+      }
       if (method === "GET" && pathname === "/api/terminal/output") {
         const entry = current(url.searchParams.get("session"));
         return { output: entry.buffer.toString("base64") };
       }
       if (method !== "POST") return undefined;
+      if (pathname === "/api/terminal/files" || pathname === "/api/terminal/cd") {
+        const entry = current(body.session);
+        if (entry.status !== "connected" || !entry.cwd) throw Error("终端目录尚未就绪");
+        const path = body.path;
+        if (typeof path !== "string" || !path.startsWith("/") || /[\0\r\n]/.test(path)) throw Error("无效路径");
+        if (pathname.endsWith("/cd")) {
+          if (/[\x00-\x1f\x7f-\x9f]/.test(path)) throw Error("此路径含有终端控制字符");
+          if (!entry.atPrompt) throw Error("请等待空闲提示符，或先清除当前输入并按回车");
+          const cmd = "cd -- " + shellQuote(path);
+          write(entry.id, cmd + "\r", "human", "提交命令 " + cmd, {command:cmd});
+          return state();
+        }
+        audit.event(entry.id, "human", (body.kind === "preview" ? "预览文件 " : "浏览目录 ") + path);
+        return readFiles(entry.host, entry.connection, body.kind, path);
+      }
       const actor = body?.actor === "agent" ? "agent" : "human";
       if (pathname === "/api/terminal/connect") {
-        connect(body.host, actor);
+        connect(body.host, actor, body.purpose);
         return setMode("persistent");
       }
       if (pathname === "/api/terminal/mode") {
@@ -215,15 +293,28 @@ export function attachTerminals(server, origin, isHostAllowed, sshConnection, au
         }
         return setMode(body.mode);
       }
-      if (pathname === "/api/terminal/send" || pathname === "/api/terminal/exec") {
-        const command = pathname === "/api/terminal/exec";
+      const run = pathname === "/api/terminal/run";
+      if (run || pathname === "/api/terminal/send" || pathname === "/api/terminal/exec") {
+        const command = pathname !== "/api/terminal/send";
         if (typeof body.line !== "string" || body.line.length > 65536 ||
             /[\x00\r\n]/.test(body.line) || (command && !body.line.trim())) {
           throw new TerminalRequestError(400, "请输入一行终端内容");
         }
+        const entry = current(body.session);
+        if (run) {
+          if (body.host !== entry.host || !entry.atPrompt || entry.run?.status === "running")
+            throw new TerminalRequestError(409, "会话已变化、正在执行或有未提交输入，未写入命令");
+          if (/[\x00-\x1f\x7f-\x9f]/.test(body.line))
+            throw new TerminalRequestError(400, "run 仅支持不含控制字符的单行命令");
+        }
         const message = command ? "提交命令 " + body.line : "向持久化终端输入";
         write(body.session, body.line + "\r", actor, message,
-          command ? { command: body.line } : { echo: true });
+          command ? { command: body.line, purpose: body.purpose } : { echo: true });
+        if (run) {
+          setMode("persistent");
+          entry.run = { id: randomUUID(), status: "running" };
+          return { id: entry.run.id };
+        }
         return state();
       }
       if (pathname === "/api/terminal/interrupt") {
@@ -257,9 +348,20 @@ function finishSocket(ws, entry) {
   ws.close(1000);
 }
 
-function subscribe(ws, entry) {
+function subscribe(ws, entry, purposes, audit) {
   ws.on("error", () => ws.terminate());
-  if (entry.buffer.length) ws.send(entry.buffer, { binary: true });
+  ws.purposes = purposes;
+  let cursor = 0;
+  if (purposes) {
+    const start = entry.bytes - entry.buffer.length;
+    for (const note of audit.annotations(entry.id, start)) {
+      const end = note.output_offset - start;
+      if (end > cursor) ws.send(entry.buffer.subarray(cursor, end), { binary: true });
+      ws.send(JSON.stringify({ type: "purpose", purpose: note.purpose }));
+      cursor = end;
+    }
+  }
+  if (cursor < entry.buffer.length) ws.send(entry.buffer.subarray(cursor), { binary: true });
   if (entry.status === "ended") {
     finishSocket(ws, entry);
     return;
@@ -270,7 +372,9 @@ function subscribe(ws, entry) {
     if (entry.status !== "connected") return;
     try {
       if (binary) {
+        if (entry.run?.status === "running") entry.run.interfered = true;
         if (data.includes(13) || data.includes(10)) entry.echo.expect("human");
+        entry.atPrompt = false;
         entry.terminal.write(data);
         return;
       }

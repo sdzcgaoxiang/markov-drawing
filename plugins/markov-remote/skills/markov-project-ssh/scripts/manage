@@ -5,4 +5,20 @@ runtime=$(CDPATH= cd -- "$(dirname -- "$0")/runtime" && pwd)
 if [ "${1:-}" = setup ]; then
   exec npm ci --prefix "$runtime" --no-fund --no-audit
 fi
+# Git Bash converts POSIX-looking arguments when launching native node.exe.
+# Convert only local paths, then keep remote paths and command text unchanged.
+case "${MSYSTEM:-$(uname -s)}" in
+  MINGW*|MSYS*|UCRT*|CLANG*)
+    runtime=$(cygpath -m "$runtime")
+    if [ "${1:-}" = upload ] && [ "$#" -ge 4 ]; then
+      host=$2
+      local_file=$(cygpath -am -- "$3")
+      shift 3
+      set -- upload "$host" "$local_file" "$@"
+    fi
+    case "${1:-}" in
+      run|exec|upload|download|terminal) export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' ;;
+    esac
+    ;;
+esac
 exec node "$runtime/manage.mjs" "$@"

@@ -1,6 +1,6 @@
 const terminalTheme = {
-  background: "#122320", foreground: "#d2dedb",
-  cursor: "#f0f7f4", cursorAccent: "#122320", selectionBackground: "#35584f",
+  background: "#101a29", foreground: "#dbe6f3",
+  cursor: "#f0f7f4", cursorAccent: "#101a29", selectionBackground: "#335375",
   black: "#203431", red: "#f07178", green: "#8bd49c", yellow: "#eacb79",
   blue: "#82aaff", magenta: "#c792ea", cyan: "#80d4e3", white: "#d2dedb",
   brightBlack: "#7b928d", brightRed: "#ff9298", brightGreen: "#a4e5b2",
@@ -79,6 +79,8 @@ function openDisplay(screen, cursorBlink = false) {
     cursorBlink,
     allowProposedApi: true,
     disableStdin: true,
+    fontSize: 14,
+    lineHeight: 1.25,
     fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
     theme: terminalTheme,
   });
@@ -95,9 +97,56 @@ function openDisplay(screen, cursorBlink = false) {
   return { term, resize, dispose() { observer.disconnect(); term.dispose(); } };
 }
 
+// Wait for xterm to parse the preceding bytes before reading its prompt.
+// Hold subsequent bytes only during that flush, so the echo follows the note.
+function createWriter(term) {
+  let queue = null;
+  let disposed = false;
+  function write(data) {
+    if (disposed) return;
+    if (queue) return queue.push(data);
+    if (typeof data !== "string") return term.write(data);
+    queue = [];
+    term.write("", () => {
+      if (disposed) return;
+      const buffer = term.buffer.active;
+      const line = buffer.getLine(buffer.baseY + buffer.cursorY);
+      const before = line?.translateToString(false, 0, buffer.cursorX) || "";
+      // Move a plain, idle prompt down with the command. Leave arbitrary output alone.
+      const prompt = !line?.isWrapped && before && before.match(shellPrompt)?.[0] === before &&
+        !line.translateToString(true, buffer.cursorX) && !/[\x00-\x1f\x7f-\x9f]/.test(before) ? before : "";
+      const prefix = prompt ? "\r\x1b[K" : buffer.cursorX ? "\r\n" : "";
+      if (buffer.type === "normal") {
+        term.write(prefix + "\x1b[1;38;2;94;224;195m◆ 目的 · " + data + "\x1b[0m\r\n" + prompt);
+      }
+      const held = queue;
+      queue = null;
+      for (const item of held) write(item);
+    });
+  }
+  return { write, dispose() { disposed = true; queue = null; } };
+}
+
 export function createAuditTerminal(screen) {
   const { term, dispose } = openDisplay(screen);
-  return { dispose, write: (bytes) => term.write(bytes) };
+  const writer = createWriter(term);
+  let lastNote = 0;
+  return {
+    dispose() { writer.dispose(); dispose(); },
+    write(bytes, offset, events) {
+      let cursor = 0;
+      for (const event of events) {
+        if (!event.purpose || event.id <= lastNote || event.output_offset == null) continue;
+        const end = event.output_offset - offset;
+        if (end < cursor || end > bytes.length) continue;
+        if (end > cursor) writer.write(bytes.subarray(cursor, end));
+        writer.write(event.purpose);
+        cursor = end;
+        lastNote = event.id;
+      }
+      if (cursor < bytes.length) writer.write(bytes.subarray(cursor));
+    },
+  };
 }
 
 export function bindTerminalResize(screen, handle, storage) {
@@ -183,7 +232,9 @@ export function createTerminalView(panel) {
   term.onBinary((data) => send(Uint8Array.from(data, (char) => char.charCodeAt(0))));
   term.onResize(sendSize);
 
-  function show(session) {
+  let writer;
+  let purposes;
+  function show(session, showPurposes) {
     resize();
     if (!session) {
       if (sessionId) {
@@ -191,26 +242,31 @@ export function createTerminalView(panel) {
         socket = undefined;
         sessionId = null;
         receivedExit = false;
+        writer?.dispose();
         term.reset();
       }
       term.options.disableStdin = true;
       status.textContent = "未连接";
       return;
     }
-    if (session.id === sessionId &&
+    if (purposes === showPurposes && session.id === sessionId &&
         (receivedExit || socket?.readyState !== WebSocket.CLOSED)) {
       return;
     }
 
     socket?.close();
+    purposes = showPurposes;
     sessionId = session.id;
     receivedExit = false;
+    writer?.dispose();
     term.reset();
+    writer = createWriter(term);
     term.options.disableStdin = true;
     status.textContent = "正在接入 " + session.host;
     const url = new URL("/terminal/socket", location.href);
     url.protocol = "ws:";
     url.searchParams.set("session", session.id);
+    if (purposes) url.searchParams.set("purposes", "1");
     const client = new WebSocket(url);
     client.binaryType = "arraybuffer";
     socket = client;
@@ -226,10 +282,11 @@ export function createTerminalView(panel) {
     client.addEventListener("message", ({ data }) => {
       if (client !== socket) return;
       if (data instanceof ArrayBuffer) {
-        term.write(new Uint8Array(data));
+        writer.write(new Uint8Array(data));
         return;
       }
       const message = JSON.parse(data);
+      if (message.type === "purpose") writer.write(message.purpose);
       if (message.type === "exit") {
         status.textContent = message.auditFailed
           ? "会话审计写入失败 · SSH 已停止"

@@ -1,11 +1,30 @@
 import { loginCommandControl } from "/terminal/login-command.mjs";
 import { createAuditTerminal, createTerminalView } from "/terminal/client.mjs";
 
+import { createFileTree } from "/terminal/file-tree.mjs";
+
 const el = (id) => document.getElementById(id);
 const showLoginCommand = loginCommandControl(el("sshLoginCommand"));
+const updateFiles = createFileTree(el("termFiles"), api);
 let sharedState;
 let terminalView;
 let auditTerminal;
+
+const purposeToggle = el("showPurposes");
+try {
+  purposeToggle.checked = localStorage.getItem("markov-show-purposes") !== "false";
+} catch { /* Use the default in private browsing. */ }
+purposeToggle.onchange = () => {
+  try {
+    localStorage.setItem("markov-show-purposes", String(purposeToggle.checked));
+  } catch { /* Display preference still applies to this tab. */ }
+  if (sharedState) terminalView?.show(sharedState.session, purposeToggle.checked);
+  if (auditTerminal) {
+    const previous = selected;
+    choose(null);
+    choose(previous);
+  }
+};
 
 async function applyTerminalState(next) {
   if (sharedState?.epoch === next.epoch && sharedState.revision > next.revision) return;
@@ -30,7 +49,8 @@ async function applyTerminalState(next) {
     if (sharedState !== next) return;
   }
   terminalView ??= createTerminalView(el("persistentPanel"));
-  terminalView.show(session);
+  terminalView.show(session, purposeToggle.checked);
+  updateFiles(session);
 }
 
 async function changeMode(mode) {
@@ -152,12 +172,12 @@ function draw() {
   const list = rows.filter(
     (o) =>
       o.host === host &&
-      (!el("actor").value || o.actor === el("actor").value) &&
+      (!el("actor").value || [o.actor, o.matching_actor].includes(el("actor").value)) &&
       (!el("riskOnly").checked || o.high_risk) &&
       (!el("day").value ||
         new Date(o.start).toLocaleDateString("sv-SE") ===
           el("day").value) &&
-      [o.id, o.task, summary(o)]
+      [o.id, o.task, summary(o), o.purpose, o.matching_purpose, o.matching_command]
         .join(" ")
         .toLowerCase()
         .includes(el("search").value.toLowerCase()),
@@ -170,14 +190,21 @@ function draw() {
       b.className = "item";
       b.setAttribute("aria-current", o.id === selected);
       b.textContent =
-        stamp(o.start) + " · " + actors[o.actor] + " · " + labels[o.status];
+        stamp(o.start) + " · " + actors[o.matching_actor || o.actor] + " · " + labels[o.status];
       if (o.high_risk) {
         const badge = document.createElement("small");
         badge.className = "risk-badge";
         badge.textContent = "高危";
         b.append(badge);
       }
-      c.textContent = (o.task ? o.task + " / " : "") + summary(o);
+      c.textContent = (o.task ? o.task + " / " : "") + (o.matching_command || summary(o));
+      const purpose = o.matching_command ? o.matching_purpose : o.matching_purpose || o.purpose;
+      if (purpose) {
+        const note = document.createElement("span");
+        note.className = "purpose";
+        note.textContent = purpose;
+        b.append(note);
+      }
       b.append(c);
       b.onclick = () => {
         choose(o.id);
@@ -251,6 +278,7 @@ async function setHost(h) {
   if (host !== h) {
     el("transcript").replaceChildren();
     entries.clear();
+    el("purpose").value = "";
     el("cmd").value = "";
   }
   historyIndex = -1;
@@ -301,13 +329,17 @@ async function setHost(h) {
 }
 async function poll() {
   try {
-    const [catalog, operations, terminal] = await Promise.all([api("hosts"), api("ops"), api("terminal")]);
+    const filters = new URLSearchParams({ search: el("search").value, actor: el("actor").value });
+    const [catalog, operations, terminal] = await Promise.all([
+      api("hosts"), api("ops?" + filters), api("terminal"),
+    ]);
     rows = operations;
     applyCatalog(catalog);
     if (!hosts.includes(host) && (host || hosts.length))
       await setHost(hosts[0] || null);
     await applyTerminalState(terminal);
     draw();
+    el("refreshState").classList.add("online");
     el("refreshState").textContent = "管理台在线";
     await updateTranscript();
     if (selected && el("audit").open) {
@@ -316,8 +348,9 @@ async function poll() {
       if (rev === revision) {
         const o = d.op;
         el("meta").textContent = [
+          o.purpose && "目的 · " + o.purpose,
           summary(o),
-          o.host + " · " + actors[o.actor] + " · " + labels[o.status],
+          o.host + " · " + actors[o.actor] + " · " + (d.summary || labels[o.status]),
           o.task,
           stamp(o.start) +
             " · " +
@@ -339,7 +372,7 @@ async function poll() {
           el("auditDownload").href = "/api/ops/" + o.id + "/transcript";
           el("auditDownload").hidden = false;
           auditTerminal ??= createAuditTerminal(el("auditTerminal"));
-          if (bytes.length) auditTerminal.write(bytes);
+          auditTerminal.write(bytes, offset, purposeToggle.checked ? d.events : []);
         } else {
           el("output").hidden = false;
           if (bytes.length)
@@ -356,6 +389,7 @@ async function poll() {
               "  " +
               actors[e.actor] +
               " · " +
+              (e.purpose ? "目的 · " + e.purpose + "\n    " : "") +
               (labels[e.message] || e.message),
           )
           .join("\n");
@@ -366,6 +400,7 @@ async function poll() {
       }
     }
   } catch (e) {
+    el("refreshState").classList.remove("online");
     el("refreshState").textContent = "管理台连接中断";
     fail(e);
   }
@@ -459,6 +494,12 @@ async function updateTranscript() {
         block.className = "entry";
         title.textContent =
           (op.actor === "agent" ? "[Agent] " : "") + "$ " + summary(op);
+        if (op.purpose) {
+          const note = document.createElement("div");
+          note.className = "purpose";
+          note.textContent = "◆ 目的 · " + op.purpose;
+          block.append(note);
+        }
         block.append(title, out, state);
         pane.append(block);
         item = {
@@ -479,9 +520,13 @@ async function updateTranscript() {
       item.out.append(item.decoder.decode(bytes, { stream: !finished }));
       item.offset = d.next;
       item.done = finished;
+      const started = d.events.find(e => e.message === "running")?.time;
+      const timing = started ? " · 开始 " + stamp(started) + " · 耗时 " + (Math.max(0,(d.op.end ?? Date.now()) - started) / 1000).toFixed(2) + " 秒" : "";
+      item.state.dataset.status = d.op.status;
       item.state.textContent =
-        labels[d.op.status] +
-        (d.op.code !== null ? " · 退出码 " + d.op.code : "");
+        (d.summary || labels[d.op.status]) + timing +
+        (d.op.status === "success" && d.op.code !== null ? " · 退出码 " + d.op.code : "") +
+        (d.downloadPath ? " · 本地文件 " + d.downloadPath : "");
     }),
   );
   if (follow) pane.scrollTop = pane.scrollHeight;
@@ -513,6 +558,7 @@ async function submit(e) {
     isCmd = form.id === "promptForm",
     button = form.querySelector("button");
   if (button.disabled) return;
+  const purpose = el("purpose").value;
   const cmd = el("cmd").value,
     targetHost = host;
   if (isCmd && !cmd.trim()) return;
@@ -525,9 +571,11 @@ async function submit(e) {
       local: isCmd ? "" : el("local").value,
       remote: isCmd ? "" : el("remote").value,
       task: el("task").value,
+      purpose,
       review: el("review").checked,
     });
     if (host !== targetHost) return;
+    if (el("purpose").value === purpose) el("purpose").value = "";
     if (!rows.some((row) => row.id === o.id)) rows.unshift(o);
     choose(o.id);
     draw();

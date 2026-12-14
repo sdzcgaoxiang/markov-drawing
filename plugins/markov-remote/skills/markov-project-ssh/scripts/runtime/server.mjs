@@ -10,10 +10,10 @@ import { pipeline } from "node:stream";
 import { createRiskAudit } from "./risk-audit.mjs";
 import { attachTerminals, serveTerminal } from "./terminal-server.mjs";
 import { bootstrapPublicKey } from "./bootstrap-key.mjs";
+import { remotePath, summary } from "./operation.mjs";
 
 const project = process.cwd();
-const root =
-  process.env.MARKOV_SSH_DATA || path.join(os.homedir(), ".markov-project-ssh");
+const root = path.resolve(process.env.MARKOV_SSH_DATA || path.join(os.homedir(), ".markov-project-ssh"));
 const port = Number(process.env.MARKOV_SSH_PORT || 47832);
 const origin = "http://127.0.0.1:" + port;
 fs.mkdirSync(path.join(root, "runs"), { recursive: true, mode: 0o700 });
@@ -29,6 +29,17 @@ db.exec(`PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS ops(id TEXT PRIMARY KEY,host TEXT,actor TEXT,kind TEXT,cmd TEXT,local TEXT,remote TEXT,task TEXT,status TEXT,start INTEGER,end INTEGER,code INTEGER);
 CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY,op TEXT,time INTEGER,actor TEXT,message TEXT);
 CREATE INDEX IF NOT EXISTS by_op ON events(op,id);`);
+// Existing audit databases must remain readable after upgrading.
+for (const table of ["ops", "events"]) {
+  const columns = db.prepare("PRAGMA table_info(" + table + ")").all();
+  if (!columns.some(col => col.name === "purpose")) {
+    db.exec("ALTER TABLE " + table + " ADD COLUMN purpose TEXT NOT NULL DEFAULT ''");
+  }
+  if (table === "events" && !columns.some(col => col.name === "output_offset")) {
+    db.exec("ALTER TABLE events ADD COLUMN output_offset INTEGER");
+  }
+}
+db.exec("CREATE INDEX IF NOT EXISTS by_purpose ON events(op,id) WHERE purpose <> ''");
 for (const suffix of ["-wal", "-shm"]) {
   try {
     if (process.platform !== "win32") fs.chmodSync(auditFile + suffix, 0o600);
@@ -106,28 +117,35 @@ const saveKeyConfig = db.prepare(`INSERT INTO key_hosts VALUES (?, ?, ?, ?)
 
 const jobs = new Map();
 const get = (id) => db.prepare("select * from ops where id=?").get(id);
-const all = () =>
+const all = (query = "", actor = "") =>
   db.prepare(`SELECT ops.*, EXISTS(
     SELECT 1 FROM events WHERE events.op=ops.id AND events.message LIKE '高危指令 [%'
-  ) AS high_risk FROM ops ORDER BY start DESC, ops.rowid DESC`).all();
-const event = (id, actor, msg) =>
+  ) AS high_risk, matched.purpose AS matching_purpose, matched.actor AS matching_actor,
+    CASE WHEN matched.message LIKE '提交命令 %' THEN substr(matched.message, 6) END AS matching_command
+  FROM ops LEFT JOIN events AS matched ON matched.id=(
+    SELECT id FROM events WHERE op=ops.id AND (? = '' OR actor = ?)
+      AND ((purpose <> '' AND instr(lower(purpose), lower(?)) > 0)
+        OR (? <> '' AND message LIKE '提交命令 %' AND instr(lower(substr(message, 6)), lower(?)) > 0))
+    ORDER BY id DESC LIMIT 1
+  ) ORDER BY ops.start DESC, ops.rowid DESC`).all(actor, actor, query, query, query);
+const event = (id, actor, msg, purpose = "", outputOffset = null) =>
   db
-    .prepare("insert into events(op,time,actor,message) values(?,?,?,?)")
-    .run(id, Date.now(), actor, msg);
+    .prepare("insert into events(op,time,actor,message,purpose,output_offset) values(?,?,?,?,?,?)")
+    .run(id, Date.now(), actor, msg, purpose, outputOffset);
 const riskAudit = createRiskAudit(db, event);
 const dir = (id) => path.join(root, "runs", id);
-function createOperation({ id, host, actor, kind, cmd = "", local = "", remote = "", task = "", status }) {
+function createOperation({ id, host, actor, kind, cmd = "", local = "", remote = "", task = "", purpose = "", status }) {
   const run = dir(id);
   fs.mkdirSync(run, { mode: 0o700 });
   try {
     fs.writeFileSync(path.join(run, "output.log"), "", { mode: 0o600 });
     db.exec("BEGIN");
     try {
-      db.prepare("insert into ops values(?,?,?,?,?,?,?,?,?,?,?,?)").run(
-        id, host, actor, kind, cmd, local, remote, task, status, Date.now(), null, null,
+      db.prepare("insert into ops(id,host,actor,kind,cmd,local,remote,task,status,start,purpose) values(?,?,?,?,?,?,?,?,?,?,?)").run(
+        id, host, actor, kind, cmd, local, remote, task, status, Date.now(), purpose,
       );
       db.prepare("INSERT OR IGNORE INTO host_list(host) VALUES(?)").run(host);
-      event(id, actor, "submitted");
+      event(id, actor, "submitted", purpose, kind === "terminal" && purpose ? 0 : null);
       if (kind === "exec") riskAudit.check(id, actor, cmd);
       if (status === "running") event(id, "system", "running");
       db.exec("COMMIT");
@@ -206,7 +224,9 @@ function sshConnection(host) {
 }
 
 function launch(op) {
-  const { id, host, kind, cmd, local, remote } = op;
+  const { id, host, kind, cmd, local } = op;
+  // Pending approvals may predate path validation.
+  const remote = kind === "exec" ? "" : remotePath(op.remote);
   const { opts, env } = sshConnection(host);
   const src = path.resolve(project, local || ".");
   const dest = path.join(dir(id), "download");
@@ -246,6 +266,15 @@ function launch(op) {
   child.on("close", (code, signal) => {
     jobs.delete(id);
     const uncertain = signal || code === 255 || get(id).status === "cancelling";
+    if (!uncertain && code === 0 && kind === "download") {
+      try {
+        if (!fs.lstatSync(dest).isFile()) throw Error("not a file");
+      } catch {
+        fs.appendFileSync(log, "未生成本地下载文件\n");
+        finish(id, "failed", code);
+        return;
+      }
+    }
     finish(id, uncertain ? "unknown" : code === 0 ? "success" : "failed", code);
   });
 }
@@ -292,12 +321,14 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET") {
       if (serveTerminal(res, u.pathname)) return;
       const terminalResponse = terminals.route(req.method, u);
-      if (terminalResponse) return send(terminalResponse);
+      if (terminalResponse) return send(await terminalResponse);
     }
     if (req.method === "GET" && u.pathname === "/api/hosts")
       return send(listHosts());
     if (req.method === "GET" && u.pathname === "/api/risk-audit") return send(riskAudit.get());
-    if (req.method === "GET" && u.pathname === "/api/ops") return send(all());
+    if (req.method === "GET" && u.pathname === "/api/ops") {
+      return send(all(u.searchParams.get("search") || "", u.searchParams.get("actor") || ""));
+    }
     if (req.method === "GET" && u.pathname === "/api/target") {
       const host = u.searchParams.get("host");
       if (!validHost(host)) return send("invalid host", 400);
@@ -387,8 +418,15 @@ const server = http.createServer(async (req, res) => {
       }
     }
     if (req.method === "POST") {
+      if (body?.purpose !== undefined) {
+        if (typeof body.purpose !== "string" || body.purpose.length > 240 ||
+            /[\x00-\x1f\x7f-\x9f\u2028-\u202e\u2066-\u2069]/.test(body.purpose)) {
+          return send("操作目的须为不超过 240 个字符的单行文本", 400);
+        }
+        body.purpose = body.purpose.trim();
+      }
       const terminalResponse = terminals.route(req.method, u, body);
-      if (terminalResponse) return send(terminalResponse);
+      if (terminalResponse) return send(await terminalResponse);
     }
     if (req.method === "POST" && u.pathname === "/api/risk-audit") return send(riskAudit.save(body));
     if (req.method === "POST" && u.pathname === "/api/hosts") {
@@ -568,23 +606,24 @@ const server = http.createServer(async (req, res) => {
         kind = "exec",
         cmd = "",
         local = "",
-        remote = "",
+        remote: rawRemote = "",
         task = "",
         review = false,
       } = body;
       if (
         !validHost(host) ||
-        ![cmd, local, remote, task].every(
+        ![cmd, local, rawRemote, task].every(
           (s) => typeof s === "string" && !s.includes("\0"),
         ) ||
         !["upload", "download", "exec"].includes(kind) ||
         (kind === "exec"
           ? !cmd.trim()
-          : !remote || (kind === "upload" && !local))
+          : kind === "upload" && !local)
       )
         return send("请填写目标与操作内容", 400);
       const id = randomUUID();
-      createOperation({ id, host, actor, kind, cmd, local, remote, task,
+      const remote = kind === "exec" ? "" : remotePath(rawRemote);
+      createOperation({ id, host, actor, kind, cmd, local, remote, task, purpose: body.purpose,
         status: review ? "pending" : "queued",
       });
       if (!review) start(get(id));
@@ -614,23 +653,29 @@ const server = http.createServer(async (req, res) => {
         offset = Number(u.searchParams.get("offset") || 0);
       if (!Number.isSafeInteger(offset) || offset < 0)
         return send("invalid offset", 400);
-      const n = Math.min(65536, Math.max(0, fs.statSync(file).size - offset)),
+      const size = fs.statSync(file).size;
+      const resultOnly = u.searchParams.get("result") === "1";
+      const n = resultOnly ? 0 : Math.min(65536, Math.max(0, size - offset)),
         buf = Buffer.alloc(n);
       const fd = fs.openSync(file, "r");
+      const tail = Buffer.alloc(["failed", "unknown"].includes(op.status) ? Math.min(size, 8192) : 0);
       try {
         fs.readSync(fd, buf, 0, n, offset);
+        if (tail.length) fs.readSync(fd, tail, 0, tail.length, size - tail.length);
       } finally {
         fs.closeSync(fd);
       }
+      const downloadPath = op.kind === "download" && op.status === "success" ? path.join(dir(id), "download") : null;
       return send({
         op,
-        downloadPath: op.kind === "download" && op.status === "success" ? path.join(dir(id), "download") : null,
-        events: db
+        summary: summary(op, tail.toString()),
+        downloadPath,
+        events: resultOnly ? [] : db
           .prepare("select * from events where op=? order by id")
           .all(id),
         output: buf.toString("base64"),
         next: offset + n,
-        more: offset + n < fs.statSync(file).size,
+        more: !resultOnly && offset + n < size,
       });
     }
     if (
@@ -669,8 +714,8 @@ function validHost(host) {
 }
 const activeHost = db.prepare("SELECT 1 FROM host_list WHERE host=? AND removed=0");
 const terminalAudit = {
-  start(id, host, actor, args) {
-    createOperation({ id, host, actor, kind: "terminal", status: "running" });
+  start(id, host, actor, args, purpose) {
+    createOperation({ id, host, actor, purpose, kind: "terminal", status: "running" });
     try {
       fs.writeFileSync(path.join(dir(id), "manifest.json"),
         JSON.stringify({ id, host, kind: "terminal", program: "ssh", args }, null, 2),
@@ -679,6 +724,10 @@ const terminalAudit = {
       finish(id, "failed");
       throw error;
     }
+  },
+  annotations(id, start) {
+    return db.prepare("SELECT purpose, output_offset FROM events WHERE op=? AND purpose <> '' AND output_offset>=? ORDER BY id")
+      .all(id, start);
   },
   append(id, data) {
     fs.appendFileSync(path.join(dir(id), "output.log"), data);

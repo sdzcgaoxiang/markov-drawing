@@ -55,26 +55,39 @@ try {
     Check ((Invoke-WebRequest "$base/terminal/xterm.js").StatusCode -eq 200) 'Terminal assets failed'
     Post 'hosts' @{action='add';host='127.0.0.1'} | Out-Null
     Post 'key-config' @{host='127.0.0.1';username='fixture';port=[string]$port;identityFile=$key} | Out-Null
-    $op = Manage exec 127.0.0.1 probe | ConvertFrom-Json
+    $op = Manage exec 127.0.0.1 probe --purpose 'Verify command output' | ConvertFrom-Json
+    Check ($op.purpose -eq 'Verify command output') 'Missing command purpose'
     Check ((Wait-Operation $op).Trim() -eq 'exec-ok') 'SSH exec output mismatch'
 
     $local = Join-Path $root 'upload source.txt'
     [IO.File]::WriteAllText($local,'transfer-ok')
-    $upload = Manage upload 127.0.0.1 $local /uploaded.txt | ConvertFrom-Json
+    $upload = Manage upload 127.0.0.1 $local /uploaded.txt --purpose 'Check file upload' | ConvertFrom-Json
+    Check ($upload.purpose -eq 'Check file upload') 'Missing upload purpose'
     Wait-Operation $upload | Out-Null
-    $download = Manage download 127.0.0.1 /uploaded.txt | ConvertFrom-Json
-    Wait-Operation $download | Out-Null
+    $download = Manage download 127.0.0.1 /uploaded.txt --wait --purpose 'Check file download' | ConvertFrom-Json
+    Check ($download.purpose -eq 'Check file download') 'Missing download purpose'
+    Check ($download.status -eq 'success') 'Download not finished'
+    Check ($download.downloadBytes -eq 11) 'Download size mismatch'
+    Check ([IO.File]::ReadAllText($download.downloadPath) -eq 'transfer-ok') 'Download path mismatch'
     $detail = Invoke-RestMethod "$base/api/ops/$($download.id)"
     Check ([IO.File]::ReadAllText($detail.downloadPath) -eq 'transfer-ok') 'SFTP round trip mismatch'
 
-    $session = (Manage terminal connect 127.0.0.1 | ConvertFrom-Json).session.id
+    $bash = Join-Path $env:ProgramFiles 'Git\bin\bash.exe'
+    $gitDownload = & $bash -c 'sh plugins/markov-remote/skills/markov-project-ssh/scripts/manage download 127.0.0.1 /uploaded.txt --wait' | ConvertFrom-Json
+    Check ($LASTEXITCODE -eq 0 -and $gitDownload.remote -eq '/uploaded.txt') 'Git Bash rewrote the remote path'
+    Check ([IO.File]::ReadAllText($gitDownload.downloadPath) -eq 'transfer-ok') 'Git Bash download failed'
+    $session = (Manage terminal connect 127.0.0.1 --purpose 'Start the test session' | ConvertFrom-Json).session.id
     function Transcript {
         $output = (Invoke-RestMethod "$base/api/terminal/output?session=$session").output
         [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($output))
     }
     Wait-For { (Transcript) -match 'session-ready' } 'ConPTY output'
-    Manage terminal exec $session probe | Out-Null
+    Manage terminal exec $session probe --purpose 'Check shared terminal' | Out-Null
     Wait-For { (Transcript) -match 'received:probe' } 'remote shell reply'
+    $audit = Invoke-RestMethod "$base/api/ops/$session"
+    Check ($audit.op.purpose -eq 'Start the test session') 'Missing connection purpose'
+    Check ($audit.events.purpose -contains 'Check shared terminal') 'Missing terminal purpose'
+    Check ((Transcript) -notmatch 'Check shared terminal') 'Purpose leaked into transcript'
     Manage terminal disconnect $session | Out-Null
 
     $helper = Join-Path $env:MARKOV_SSH_DATA 'bin/markov-ssh-credential.exe'

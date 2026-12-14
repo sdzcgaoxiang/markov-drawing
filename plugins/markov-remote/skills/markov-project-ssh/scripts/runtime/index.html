@@ -3,7 +3,7 @@
   <meta charset="utf-8" /><meta
     name="viewport"
     content="width=device-width,initial-scale=1"
-  /><title>Markov-project-ssh · 服务器管理</title>
+  /><title>Markov Remote · 服务器管理</title>
   <link rel="stylesheet" href="/terminal/xterm.css">
   <style>
     * {
@@ -11,34 +11,34 @@
     }
     body {
       margin: 0;
-      background: #f4f5f1;
-      color: #202b28;
+      background: #f1f5f9;
+      color: #192b40;
       font:
         14px -apple-system,
         BlinkMacSystemFont,
         sans-serif;
     }
     header {
-      background: #182c29;
+      background: #102033;
       color: #fff;
       display: flex;
       align-items: center;
       gap: 18px;
-      padding: 20px 4vw;
+      padding: 15px 3vw;
     }
     header b {
       font-size: 20px;
       letter-spacing: -0.5px;
     }
     header span {
-      color: #b2d3c6;
+      color: #afc0d4;
     }
     main {
-      max-width: 1660px;
+      max-width: 1740px;
       margin: auto;
-      padding: 34px 3vw;
+      padding: 22px 3vw;
       display: grid;
-      grid-template-columns: minmax(170px, 235px) minmax(0, 1fr);
+      grid-template-columns: clamp(180px, 17vw, 248px) minmax(0, 1fr);
       gap: 22px;
     }
     section,
@@ -51,7 +51,7 @@
     }
     label {
       display: block;
-      color: #53645f;
+      color: #52667a;
       font-size: 12px;
       margin: 12px 0 4px;
     }
@@ -61,7 +61,7 @@
     button {
       font: inherit;
       padding: 9px;
-      border: 1px solid #c5d1c8;
+      border: 1px solid #d1dbe5;
       border-radius: 6px;
       color: inherit;
       background: #fff;
@@ -80,7 +80,7 @@
       cursor: pointer;
     }
     button:hover {
-      border-color: #377d67;
+      border-color: #10867d;
     }
     #sshLoginCommand {
       margin-bottom: 12px;
@@ -90,12 +90,15 @@
       min-width: 12em;
     }
     #modeControls {
-      margin: 14px 0;
+      display: flex;
+      border-radius: 9px;
+      background: #e2e9f1;
+      padding: 3px;
     }
     #persistentScreen {
-      height: clamp(340px, 72dvh, 980px);
+      height: clamp(340px, 58dvh, 980px);
       padding: 8px 12px;
-      background: #122320;
+      background: #101a29;
     }
     .terminal-mount {
       height: 100%;
@@ -106,8 +109,8 @@
       height: 16px;
       display: grid;
       place-items: center;
-      border-top: 1px solid #344b44;
-      background: #192723;
+      border-top: 1px solid #2d4058;
+      background: #18263a;
       cursor: ns-resize;
       touch-action: none;
       user-select: none;
@@ -117,11 +120,11 @@
       width: 36px;
       height: 3px;
       border-radius: 3px;
-      background: #78a092;
+      background: #7790ad;
     }
     #terminalResizeHandle:hover,
     #terminalResizeHandle:focus-visible {
-      background: #2a473e;
+      background: #28415c;
     }
     #riskAuditSettings {
       margin: 12px 0;
@@ -140,27 +143,27 @@
     #auditTerminal {
       height: clamp(220px, 38vh, 500px);
       padding: 8px 12px;
-      background: #122320;
+      background: #101a29;
       border-radius: 8px;
       overflow: hidden;
     }
     #persistentPanel .terminal-bar button {
       padding: 4px 9px;
       color: #eff7f4;
-      border-color: #668f82;
-      background: #233d36;
+      border-color: #43627a;
+      background: #213950;
     }
     #configError:not(:empty) {
       color: #a52222;
     }
     button.primary,
     .selected {
-      background: #21664f;
+      background: #08786e;
       color: white;
     }
     .box {
       background: white;
-      border: 1px solid #d9dfd7;
+      border: 1px solid #dbe4ed;
       border-radius: 12px;
       padding: 17px;
       margin-bottom: 18px;
@@ -193,15 +196,15 @@
       white-space: pre-wrap;
     }
     .item[aria-current="true"] {
-      border-color: #21664f;
-      box-shadow: inset 3px 0 #21664f;
+      border-color: #08786e;
+      box-shadow: inset 3px 0 #08786e;
     }
     small,
     .muted {
-      color: #596b62;
+      color: #526579;
     }
     pre {
-      background: #172623;
+      background: #101a29;
       color: #d4efde;
       padding: 15px;
       border-radius: 8px;
@@ -232,38 +235,11 @@
       margin-left: auto;
       font-size: 12px;
     }
-    @media (max-width: 1000px) {
-      main {
-        grid-template-columns: 175px 1fr;
-      }
-      #detail {
-        grid-column: 2;
-      }
-    }
-    @media (max-width: 650px) {
-      main {
-        display: block;
-      }
-      aside,
-      section {
-        margin-bottom: 20px;
-      }
-      header {
-        flex-wrap: wrap;
-      }
-    }
-
-    main {
-      grid-template-columns: minmax(155px, 210px) minmax(0, 1fr);
-      max-width: 1500px;
-    }
-    #detail {
-      grid-column: auto;
-    }
     .terminal-frame {
-      background: #0e1315;
-      color: #e2e8e4;
-      border: 1px solid #263536;
+      background: #101a29;
+      color: #dbe6f3;
+      border: 1px solid #243449;
+      box-shadow: 0 8px 20px #12253d14;
       border-radius: 12px;
       overflow: hidden;
       font:
@@ -272,34 +248,35 @@
         monospace;
     }
     .terminal-bar {
-      background: #192022;
+      background: #1a2a40;
       padding: 8px 15px;
-      color: #b0c3bb;
+      color: #c0d2e6;
       display: flex;
       justify-content: space-between;
       align-items: center;
-      border-bottom: 1px solid #344044;
-      font-size: 12px;
+      border-bottom: 1px solid #30435a;
+      font: 13px/1.6 system-ui, sans-serif;
       gap: 10px;
     }
     #transcript {
       height: clamp(275px, 53vh, 700px);
       overflow: auto;
       padding: 12px 16px;
-      scrollbar-color: #475653 #141a1b;
+      scrollbar-color: #415576 #101a29;
     }
     .entry {
-      margin: 0 0 14px;
+      padding: 10px 0 13px;
+      border-bottom: 1px solid #243449;
     }
     .entry code {
       display: block;
-      color: #99dfbc;
+      color: #aae5ff;
       white-space: pre-wrap;
       overflow-wrap: anywhere;
     }
     .entry small {
-      color: #a1aea9;
-      font-size: 11px;
+      color: #a2b6cd;
+      font-size: 12px;
     }
     .entry pre {
       min-height: 0;
@@ -316,7 +293,7 @@
       display: flex;
       align-items: center;
       gap: 10px;
-      border-top: 1px solid #344044;
+      border-top: 1px solid #30435a;
       padding: 12px 16px;
       color: #99dfbc;
     }
@@ -338,15 +315,15 @@
       color: #acb9b3;
     }
     #send {
-      background: #24312c;
+      background: #1c3844;
       color: #b4e6cf;
-      border: 1px solid #41564b;
+      border: 1px solid #426775;
       padding: 3px 9px;
     }
     details {
       margin: 12px 0;
       background: #fff;
-      border: 1px solid #cad3cb;
+      border: 1px solid #dbe4ed;
       border-radius: 8px;
       padding: 12px;
     }
@@ -370,7 +347,7 @@
       }
     }
     dialog {
-      border: 1px solid #ccd5ce;
+      border: 1px solid #dbe4ed;
       border-radius: 12px;
       min-width: min(340px, 90vw);
       max-width: min(580px, 94vw);
@@ -384,7 +361,7 @@
       font-size: 13px;
     }
     dialog::backdrop {
-      background: #15241d66;
+      background: #10203366;
     }
     dialog .row {
       margin-top: 16px;
@@ -400,19 +377,149 @@
     section > .row:has(#hostTitle) {
       margin-bottom: 12px;
     }
+    header b, .toolbar, .toggle, .files-heading {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-icon {
+      color: #102033;
+      background: #5ee0c3;
+      border-radius: 8px;
+      padding: 4px 6px;
+      font: bold 19px/1.2 monospace;
+    }
+    .subtitle { border-left: 1px solid #435268; padding-left: 16px; }
+    #refreshState::before {
+      content: "";
+      display: inline-block;
+      width: 7px;
+      height: 7px;
+      margin-right: 8px;
+      border-radius: 50%;
+      background: #ffba62;
+    }
+    #refreshState.online::before { background: #5ee0c3; box-shadow: 0 0 0 4px #5ee0c318; }
+    aside {
+      align-self: start;
+      background: white;
+      border: 1px solid #dbe4ed;
+      padding: 16px;
+      border-radius: 12px;
+    }
+    aside h2, #detail h2 { font-size: 15px; }
+    #hosts { max-height: 52vh; overflow: auto; }
+    .server {
+      margin: 0 0 5px;
+      border-color: transparent;
+      font-weight: 500;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+    }
+    .server::before {
+      content: "";
+      flex: 0 0 13px;
+      height: 11px;
+      border: 1.5px solid currentColor;
+      border-radius: 3px;
+      background: linear-gradient(currentColor, currentColor) center/100% 1px no-repeat;
+    }
+    .server.selected, .item[aria-current="true"] { background: #e1f6f0; color: #06645e; }
+    #hostForm { border-top: 1px solid #e2e9f1; margin-top: 14px; }
+    #hostForm button { background: #08786e; color: white; border-color: transparent; }
+    button:disabled { cursor: default; opacity: .5; }
+    button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px solid #20a793; outline-offset: 2px; }
+    #hostTitle, #terminalStatus { overflow-wrap: anywhere; }
+    #removeHost { color: #a34444; }
+    #sshLoginCommand .row input { min-width: 0; color: #445970; background: #f8fafc; }
+    .toolbar { justify-content: space-between; margin-bottom: 10px; flex-wrap: wrap; }
+    #modeControls button { padding: 7px 14px; color: #50617a; border: 0; background: none; font-size: 13px; }
+    #modeControls .selected { color: #06645e; background: white; box-shadow: 0 1px 4px #10203325; font-weight: 600; }
+    .toggle { margin: 0; cursor: pointer; font-size: 13px; gap: 7px; }
+    #showPurposes {
+      appearance: none;
+      cursor: pointer;
+      width: 32px;
+      height: 18px;
+      background: #77879a;
+      border-radius: 12px;
+      border: 0;
+      padding: 3px;
+      margin: 0;
+    }
+    #showPurposes::before { content: ""; display: block; width: 12px; height: 12px; background: white; border-radius: 50%; }
+    #showPurposes:checked { background: #08786e; }
+    #showPurposes:checked::before { transform: translateX(14px); }
+    #error:empty, body:has(#showPurposes:not(:checked)) .entry .purpose { display: none; }
+    .purpose { display: block; overflow-wrap: anywhere; font: 600 13px/1.7 system-ui, sans-serif; }
+    .entry .purpose { color: #5ee0c3; margin-bottom: 4px; }
+    .entry small[data-status="failed"] { color: #ffa79d; }
+    #transcript:empty::before { content: "在下方输入命令。执行结果和耗时会显示在这里。"; color: #96aac1; font: 13px system-ui, sans-serif; }
+    .term-layout { display: grid; grid-template-columns: minmax(0, 1fr) clamp(245px, 29%, 400px); }
+    .term-files {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 12px;
+      background: #152338;
+      border-left: 1px solid #30435a;
+      font: 13px/1.55 system-ui, sans-serif;
+      overflow-wrap: anywhere;
+      contain: size;
+      overflow: auto;
+    }
+    .files-heading { justify-content: space-between; }
+    .term-files button { font: inherit; padding: 3px 7px; color: #dbe6f3; background: #21354e; border-color: #354b65; }
+    .term-files button:hover { background: #2b4361; }
+    .term-files [data-cwd] { font: 12px/1.6 monospace; color: #82ddcf; }
+    .term-files [data-tree] { flex: 1 1 auto; min-height: 65px; overflow: auto; }
+    .term-files [data-tree] button { width: 100%; border: 0; background: transparent; text-align: left; white-space: pre-wrap; padding: 5px 7px; }
+    .term-files [aria-expanded] { color: #a6d6ff; }
+    .term-files [data-tree] button:hover { background: #233955; }
+    .term-files [data-tree] button[aria-current="true"] { color: #8ef3df; background: #1a434b; }
+    .term-files [data-tree] div > div:not(:empty) { margin-left: 10px; padding-left: 5px; border-left: 1px solid #38506b; }
+    .term-files [data-actions] { border-top: 1px solid #30435a; padding-top: 9px; }
+    .term-files [data-selected] { max-height: 4.65em; overflow: auto; }
+    .term-files [data-actions] div { display: flex; flex-wrap: wrap; gap: 5px; font-size: 12px; }
+    .term-files small { display: block; color: #b5c7dc; margin-bottom: 5px; font-size: 12px; }
+    .term-files small:empty { display: none; }
+    .term-files pre { margin: 0; min-height: 70px; max-height: 40%; overflow: auto; padding: 10px; }
+    #audit > .row { margin: 14px 0; }
+    .audit-grid { display: grid; grid-template-columns: minmax(250px, 32%) minmax(0, 1fr); gap: 14px; }
+    #log { max-height: 70vh; }
+    #log .purpose { color: #08786e; margin-top: 4px; }
+    #auditDownload { color: #08786e; display: inline-block; margin: 10px 0; }
+    #auditDownload[hidden] { display: none; }
+    #meta { margin-bottom: 10px; }
+    #history { border-top: 1px solid #dbe4ed; margin-top: 12px; padding-top: 10px; font-size: 13px; }
+    #detail h2 { margin: 0 0 8px; }
+    @media (max-width: 1000px) {
+      main { display: block; padding: 14px; }
+      aside { margin-bottom: 14px; }
+      #hosts { display: flex; flex-wrap: wrap; gap: 5px; }
+      .server { width: auto; }
+      .audit-grid { grid-template-columns: minmax(0, 1fr); }
+    }
+    @media (max-width: 760px) {
+      .term-layout { grid-template-columns: minmax(0, 1fr); }
+      .term-files { contain: none; height: 360px; border-left: 0; border-top: 1px solid #30435a; }
+      .subtitle { display: none; }
+      header b { font-size: 16px; }
+      #persistentScreen { height: 45dvh; }
+      #modeControls button { padding: 6px 9px; }
+      #audit .row input { flex-basis: 100%; }
+    }
   </style>
   <header>
-    <b>Markov-project-ssh</b><span>服务器管理</span
-    ><span id="refreshState">正在连接管理台</span>
+    <b><span aria-hidden="true" class="brand-icon">&gt;_</span> Markov Remote</b>
+    <span class="subtitle">服务器管理</span>
+    <span id="refreshState" role="status">正在连接管理台</span>
   </header>
   <main>
     <aside>
       <h2>服务器</h2>
       <div id="hosts"></div>
-      <nav id="modeControls" aria-label="命令模式">
-        <button id="persistentMode" class="server" type="button" aria-pressed="false">持久化终端</button>
-        <button id="singleMode" class="server selected" type="button" aria-pressed="true">单次执行命令</button>
-      </nav>
       <form id="hostForm">
         <label for="newHost">SSH 别名或 user@host</label>
         <div class="row">
@@ -516,19 +623,15 @@
           <output aria-live="polite"></output>
         </div>
       </div>
-      <details id="riskAuditSettings">
-        <summary id="riskAuditStatus">高危指令审计</summary>
-        <form id="riskAuditForm">
-          <label><input id="riskAuditEnabled" type="checkbox"> 启用高危指令审计</label>
-          <label for="riskAuditRules">规则（每行一个命令前缀，词尾支持 *）</label>
-          <textarea id="riskAuditRules" rows="7" maxlength="16200" spellcheck="false"></textarea>
-          <div class="row">
-            <button id="riskSave" type="submit" disabled>保存审计配置</button>
-            <button id="riskReset" type="button" disabled>恢复默认规则</button>
-            <output id="riskResult" aria-live="polite"></output>
-          </div>
-        </form>
-      </details>
+      <div class="toolbar">
+        <nav id="modeControls" aria-label="命令模式">
+          <button id="persistentMode" type="button" aria-pressed="false">持久化终端</button>
+          <button id="singleMode" class="selected" type="button" aria-pressed="true">单次执行命令</button>
+        </nav>
+        <label class="toggle" title="仅切换终端中的目的说明，审计记录始终保留">
+          <input id="showPurposes" type="checkbox" role="switch" checked>显示操作目的
+        </label>
+      </div>
       <p id="error" role="alert"></p>
       <div id="persistentPanel" class="terminal-frame" hidden>
         <div class="terminal-bar">
@@ -536,10 +639,18 @@
           <button id="terminalConnect" type="button">连接</button>
           <button id="terminalDisconnect" type="button" hidden>断开连接</button>
         </div>
-        <div id="persistentScreen" aria-label="SSH 持久化终端"></div>
+        <div class="term-layout"><div style="min-width:0"><div id="persistentScreen" aria-label="SSH 持久化终端"></div>
         <div id="terminalResizeHandle" role="separator" tabindex="0"
           aria-label="调整持久化终端高度" aria-orientation="horizontal"
-          aria-controls="persistentScreen" title="上下拖动调整终端高度"></div>
+          aria-controls="persistentScreen" title="上下拖动调整终端高度"></div></div>
+        <div class="term-files" id="termFiles" aria-label="远程文件">
+          <div class="files-heading"><strong>远程文件</strong><button data-refresh>刷新</button></div>
+          <div data-cwd>连接后显示目录</div><div data-tree></div>
+          <div data-actions hidden><small data-selected></small><div>
+            <button data-copy="name">复制名称</button> <button data-copy="path">复制路径</button>
+            <button data-cd>在终端中打开</button></div></div>
+          <small data-status role="status"></small><pre hidden></pre>
+        </div></div>
       </div>
       <div id="singlePanel">
       <div class="terminal-frame">
@@ -561,6 +672,8 @@
       </div>
       <details>
         <summary>文件传输与执行选项</summary>
+        <label for="purpose">本次操作目的（可选）</label>
+        <input id="purpose" maxlength="240" placeholder="例如，列出当前目录，定位项目源码" />
         <label for="task">任务名称（可选）</label><input id="task" />
         <label
           ><input id="review" type="checkbox" style="width: auto" />
@@ -575,16 +688,15 @@
           <div id="localField">
             <label for="local">本机文件路径</label><input id="local" />
           </div>
-          <label for="remote">远端文件路径</label><input id="remote" required />
+          <label for="remote">远端文件路径</label><input id="remote" placeholder="远端绝对路径，例如 /mnt/data/report.csv" required />
           <p><button>开始传输</button></p>
         </form>
       </details>
       </div>
       <details id="audit">
         <summary>操作时间线与审计</summary>
-        <h2>操作时间线</h2>
         <div class="row">
-          <input id="search" placeholder="筛选命令、任务或编号" /><select
+          <input id="search" placeholder="搜索目的、命令、任务或编号" aria-label="搜索操作" maxlength="240" /><select
             aria-label="操作者"
             id="actor"
           >
@@ -594,6 +706,7 @@
           ><input type="date" aria-label="操作日期" id="day" />
           <label><input id="riskOnly" type="checkbox"> 仅看高危</label>
         </div>
+        <div class="audit-grid">
         <div id="log"></div>
         <section id="detail">
           <h2>操作详情</h2>
@@ -609,6 +722,20 @@
             <div id="history"></div>
           </div>
         </section>
+        </div>
+      </details>
+      <details id="riskAuditSettings">
+        <summary id="riskAuditStatus">高危指令审计</summary>
+        <form id="riskAuditForm">
+          <label><input id="riskAuditEnabled" type="checkbox"> 启用高危指令审计</label>
+          <label for="riskAuditRules">规则（每行一个命令前缀，词尾支持 *）</label>
+          <textarea id="riskAuditRules" rows="7" maxlength="16200" spellcheck="false"></textarea>
+          <div class="row">
+            <button id="riskSave" type="submit" disabled>保存审计配置</button>
+            <button id="riskReset" type="button" disabled>恢复默认规则</button>
+            <output id="riskResult" aria-live="polite"></output>
+          </div>
+        </form>
       </details>
     </section>
   </main>
