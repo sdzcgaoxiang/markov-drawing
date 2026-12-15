@@ -5,7 +5,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { remotePath, inProgress, summary } from "./operation.mjs";
 const base = "http://127.0.0.1:" + (process.env.MARKOV_SSH_PORT || 47832);
-const [verb = "open", ...args] = process.argv.slice(2);
+// Manual CLI invocations can opt in explicitly without changing other agents' environments.
+const actor = process.argv[2] === "--human" ? "human" : "agent";
+const [verb = "open", ...args] = process.argv.slice(actor === "human" ? 3 : 2);
 async function api(route, body, signal) {
   const r = await fetch(
     base + "/api/" + route,
@@ -13,7 +15,7 @@ async function api(route, body, signal) {
       ? {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...body, actor: "agent" }),
+          body: JSON.stringify({ ...body, actor }),
         }
       : { signal },
   );
@@ -359,7 +361,7 @@ async function run() {
     (verb === "upload" && !b)
   )
     throw Error(
-      '用法: run HOST "COMMAND" [--purpose "目的"] | open | start | host ACTION | list | show ID | wait ID [--timeout 秒数] | cancel ID | terminal ACTION | exec HOST "COMMAND" | upload HOST LOCAL REMOTE | download HOST REMOTE（可追加 --purpose "目的" --wait --timeout 秒数）',
+      '用法: [--human] run HOST "COMMAND" [--purpose "目的"] | open | start | host ACTION | list | show ID | wait ID [--timeout 秒数] | cancel ID | terminal ACTION | exec HOST "COMMAND" | upload HOST LOCAL REMOTE | download HOST REMOTE（可追加 --purpose "目的" --wait --timeout 秒数）',
     );
   const options = operationOptions(args.slice(verb === "upload" ? 3 : 2));
   if (verb === "exec" && process.env.MARKOV_SSH_REVIEW !== "1") {

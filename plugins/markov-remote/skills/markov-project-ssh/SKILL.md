@@ -72,6 +72,15 @@ Windows PowerShell 使用相同参数，例如 `.\scripts\manage.ps1 run HOST 'l
 
 ## 共享持久化终端
 
+### 输入来源
+
+- 网页键盘输入、点击「在终端中打开」和网页提交的单次命令显示蓝色「用户」。CLI 默认显示绿色「Agent」。Agent 应使用默认来源。
+- 用户亲自使用 CLI 时，可在子命令前加 `--human`，例如 `manage --human run HOST 'pwd'`。直接调用 API 的 Agent 应发送 `"actor":"agent"`。来源标签依据调用入口或声明生成，不验证操作者身份。
+- 关闭「显示操作目的」后仍显示来源。可在「操作时间线与审计」中按用户或 Agent 筛选事件。终端回放保留双方的上下文。旧记录缺少来源位置时不补猜。
+- 网页输入的来源事件只记录时间、位置和来源，不保存按键内容。远端回显仍会进入原有会话转录。标签不会写入远端命令或原始转录。文件树自动刷新归为系统操作。
+
+### 连接和操作
+
 - 首次使用可用 `manage open` 打开管理台，在服务器列表中添加目标主机的 SSH 别名或地址。
 - 用 `manage terminal status` 查看当前会话。按目标工作区的 AGENTS.md 选择主机，运行 `manage terminal connect HOST` 并读取返回的会话编号。相同主机会接入已有会话，其他主机已有会话时先保留并报告冲突。
 - 用 `manage terminal exec ID 'COMMAND'` 提交可审计的命令，用 `manage terminal read ID` 查看近期输出。网页与 Agent 共用远端 Shell，命令、输出、变量和工作目录即时共享。`terminal send ID 'INPUT'` 用于交互输入。

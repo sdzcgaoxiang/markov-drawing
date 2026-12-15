@@ -99,6 +99,7 @@ export function attachTerminals(server, origin, isHostAllowed, sshConnection, au
       entry.cwd = cwd.startsWith("/") ? cwd : null;
       entry.prompt++;
       entry.atPrompt = true;
+      entry.typing = false;
       const run = entry.run;
       const completing = run?.status === "running";
       if (completing) {
@@ -181,10 +182,9 @@ export function attachTerminals(server, origin, isHostAllowed, sshConnection, au
   }
 
   // Only opted-in views receive annotations. SSH stdin and the transcript stay byte-for-byte separate.
-  function announce(entry, purpose) {
-    if (!purpose) return;
+  function announce(entry, purpose, actor) {
     for (const ws of entry.clients) {
-      if (ws.purposes && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: "purpose", purpose }));
+      if (ws.readyState === WebSocket.OPEN) sendNote(ws, purpose, actor);
     }
   }
 
@@ -193,16 +193,25 @@ export function attachTerminals(server, origin, isHostAllowed, sshConnection, au
     if (entry.status !== "connected") throw new TerminalRequestError(409, "SSH 会话已结束或正在断开");
     try {
       entry.atPrompt = false;
-      audit.event(id, actor, message, purpose, purpose ? entry.bytes : null);
+      if (message) audit.event(id, actor, message, purpose, entry.bytes, true);
       if (command) audit.risk(id, actor, command);
     } catch {
       failAudit(entry);
       throw new TerminalRequestError(500, "持久化终端审计写入失败，会话已停止");
     }
-    announce(entry, purpose);
+    if (message) announce(entry, purpose, actor);
     if (entry.run?.status === "running") entry.run.interfered = true;
     if (echo) entry.echo.expect(actor);
     entry.terminal.write(data);
+  }
+
+  function browserInput(entry, data) {
+    if (!data.length) return;
+    // One marker per input, even when the browser sends one frame per key.
+    // Neither the bytes nor a reconstruction of the typed line goes into this event.
+    const enter = data.includes(13) || data.includes(10);
+    write(entry.id, data, "human", entry.typing ? null : "网页终端输入", { echo: enter });
+    entry.typing = !(enter || data.includes(3) || data.includes(4));
   }
 
   function disconnect(id, actor) {
@@ -226,14 +235,14 @@ export function attachTerminals(server, origin, isHostAllowed, sshConnection, au
       rejectUpgrade(socket, 403);
       return;
     }
-    let entry, purposes;
+    let entry, options;
     try {
       const url = new URL(req.url, origin);
       if (url.pathname !== "/terminal/socket") {
         rejectUpgrade(socket, 404);
         return;
       }
-      purposes = url.searchParams.get("purposes") === "1";
+      options = url.searchParams;
       const id = url.searchParams.get("session");
       // Keep the previous local WebSocket address usable for existing clients.
       entry = id ? current(id) : connect(url.searchParams.get("host"));
@@ -242,7 +251,7 @@ export function attachTerminals(server, origin, isHostAllowed, sshConnection, au
       rejectUpgrade(socket, error.status || 400);
       return;
     }
-    sockets.handleUpgrade(req, socket, head, (ws) => subscribe(ws, entry, purposes, audit));
+    sockets.handleUpgrade(req, socket, head, (ws) => subscribe(ws, entry, options, audit, browserInput));
   });
 
   return {
@@ -267,6 +276,7 @@ export function attachTerminals(server, origin, isHostAllowed, sshConnection, au
         return { output: entry.buffer.toString("base64") };
       }
       if (method !== "POST") return undefined;
+      const actor = body?.actor === "agent" ? "agent" : "human";
       if (pathname === "/api/terminal/files" || pathname === "/api/terminal/cd") {
         const entry = current(body.session);
         if (entry.status !== "connected" || !entry.cwd) throw Error("终端目录尚未就绪");
@@ -276,13 +286,14 @@ export function attachTerminals(server, origin, isHostAllowed, sshConnection, au
           if (/[\x00-\x1f\x7f-\x9f]/.test(path)) throw Error("此路径含有终端控制字符");
           if (!entry.atPrompt) throw Error("请等待空闲提示符，或先清除当前输入并按回车");
           const cmd = "cd -- " + shellQuote(path);
-          write(entry.id, cmd + "\r", "human", "提交命令 " + cmd, {command:cmd});
+          write(entry.id, cmd + "\r", actor, "提交命令 " + cmd, {command:cmd});
           return state();
         }
-        audit.event(entry.id, "human", (body.kind === "preview" ? "预览文件 " : "浏览目录 ") + path);
+        const automatic = body.kind === "list" && body.automatic === true;
+        audit.event(entry.id, automatic ? "system" : actor,
+          (automatic ? "自动刷新目录 " : body.kind === "preview" ? "预览文件 " : "浏览目录 ") + path);
         return readFiles(entry.host, entry.connection, body.kind, path);
       }
-      const actor = body?.actor === "agent" ? "agent" : "human";
       if (pathname === "/api/terminal/connect") {
         connect(body.host, actor, body.purpose);
         return setMode("persistent");
@@ -348,16 +359,25 @@ function finishSocket(ws, entry) {
   ws.close(1000);
 }
 
-function subscribe(ws, entry, purposes, audit) {
+function sendNote(ws, purpose, actor) {
+  if (ws.sources && actor) {
+    ws.send(JSON.stringify({ type: "input", actor, purpose: ws.purposes ? purpose : "" }));
+  } else if (ws.purposes && purpose) {
+    ws.send(JSON.stringify({ type: "purpose", purpose }));
+  }
+}
+
+function subscribe(ws, entry, options, audit, browserInput) {
   ws.on("error", () => ws.terminate());
-  ws.purposes = purposes;
+  ws.purposes = options.get("purposes") === "1";
+  ws.sources = options.get("sources") === "1";
   let cursor = 0;
-  if (purposes) {
+  if (ws.purposes || ws.sources) {
     const start = entry.bytes - entry.buffer.length;
     for (const note of audit.annotations(entry.id, start)) {
       const end = note.output_offset - start;
       if (end > cursor) ws.send(entry.buffer.subarray(cursor, end), { binary: true });
-      ws.send(JSON.stringify({ type: "purpose", purpose: note.purpose }));
+      sendNote(ws, note.purpose, note.is_input ? note.actor : null);
       cursor = end;
     }
   }
@@ -371,13 +391,7 @@ function subscribe(ws, entry, purposes, audit) {
   ws.on("message", (data, binary) => {
     if (entry.status !== "connected") return;
     try {
-      if (binary) {
-        if (entry.run?.status === "running") entry.run.interfered = true;
-        if (data.includes(13) || data.includes(10)) entry.echo.expect("human");
-        entry.atPrompt = false;
-        entry.terminal.write(data);
-        return;
-      }
+      if (binary) return browserInput(entry, data);
       const message = JSON.parse(data.toString());
       if (message?.type !== "resize" || !validSize(message.cols) || !validSize(message.rows)) {
         ws.close(1008);

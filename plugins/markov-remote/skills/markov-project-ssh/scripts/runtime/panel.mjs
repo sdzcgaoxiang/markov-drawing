@@ -97,7 +97,14 @@ const labels = {
   approved: "已批准",
   "cancel requested": "请求取消",
 };
-const actors = { human: "人工", agent: "Agent", system: "系统" };
+const actors = { human: "用户", agent: "Agent", system: "系统" };
+function sourceTag(actor) {
+  const tag = document.createElement("span");
+  tag.className = "input-source";
+  tag.dataset.source = actor;
+  tag.textContent = actors[actor];
+  return tag;
+}
 const names = new Map();
 let hosts = [],
   host = null,
@@ -198,7 +205,7 @@ function draw() {
         b.append(badge);
       }
       c.textContent = (o.task ? o.task + " / " : "") + (o.matching_command || summary(o));
-      const purpose = o.matching_command ? o.matching_purpose : o.matching_purpose || o.purpose;
+      const purpose = o.matching_actor ? o.matching_purpose : o.purpose;
       if (purpose) {
         const note = document.createElement("span");
         note.className = "purpose";
@@ -350,7 +357,7 @@ async function poll() {
         el("meta").textContent = [
           o.purpose && "目的 · " + o.purpose,
           summary(o),
-          o.host + " · " + actors[o.actor] + " · " + (d.summary || labels[o.status]),
+          o.host + " · " + actors[o.actor] + (o.kind === "terminal" ? "发起会话" : "") + " · " + (d.summary || labels[o.status]),
           o.task,
           stamp(o.start) +
             " · " +
@@ -372,7 +379,7 @@ async function poll() {
           el("auditDownload").href = "/api/ops/" + o.id + "/transcript";
           el("auditDownload").hidden = false;
           auditTerminal ??= createAuditTerminal(el("auditTerminal"));
-          auditTerminal.write(bytes, offset, purposeToggle.checked ? d.events : []);
+          auditTerminal.write(bytes, offset, d.events, purposeToggle.checked);
         } else {
           el("output").hidden = false;
           if (bytes.length)
@@ -383,6 +390,7 @@ async function poll() {
         el("approve").hidden = o.status !== "pending";
         el("cancel").hidden = !["running", "pending"].includes(o.status);
         el("history").textContent = d.events
+          .filter(e => !el("actor").value || e.actor === el("actor").value)
           .map(
             (e) =>
               stamp(e.time) +
@@ -492,8 +500,7 @@ async function updateTranscript() {
           out = document.createElement("pre"),
           state = document.createElement("small");
         block.className = "entry";
-        title.textContent =
-          (op.actor === "agent" ? "[Agent] " : "") + "$ " + summary(op);
+        title.append(sourceTag(op.actor), "$ " + summary(op));
         if (op.purpose) {
           const note = document.createElement("div");
           note.className = "purpose";

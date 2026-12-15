@@ -377,6 +377,49 @@ test("Agent and page share one terminal across mode switches", async (t) => {
   assert.doesNotMatch(html, /target="_blank"/);
 });
 
+test("source badges replay by input offset without recording individual browser keys", async t => {
+  const agent = (...args) => manage("terminal", ...args);
+  const {session: {id}} = JSON.parse(await agent("connect", host));
+  const connectView = () => {
+    const notes = [];
+    let output = "";
+    const ws = new WebSocket(origin.replace("http:", "ws:") +
+      "/terminal/socket?session=" + id + "&sources=1", {origin});
+    ws.on("message", (data, binary) => {
+      if (binary) output += data.toString();
+      else if (JSON.parse(data).type === "input") notes.push(JSON.parse(data));
+    });
+    t.after(() => ws.terminate());
+    return {ws, notes, read:() => output};
+  };
+  const view = connectView();
+  await until(() => view.read().includes("test-shell> "), "missing initial prompt");
+  await agent("exec", id, "echo AGENT-A", "--purpose", "说明只在选择显示时发送");
+  await until(() => view.read().includes("AGENT-A"), "missing agent output");
+  for (const key of "echo HUMAN-B\r") view.ws.send(Buffer.from(key));
+  await until(() => view.read().includes("HUMAN-B"), "missing human output");
+  const api = async route => (await fetch(origin + "/api/" + route)).json();
+  const humanList = await api("ops?actor=human");
+  assert.equal(humanList.find(op => op.id === id).matching_actor, "human");
+  await agent("exec", id, "echo AGENT-C");
+  await manage("--human", "terminal", "exec", id, "echo HUMAN-D");
+  await until(() => view.read().includes("HUMAN-D"), "manual CLI did not write");
+  assert.deepEqual(view.notes.map(note => note.actor), ["agent", "human", "agent", "human"]);
+  assert.ok(view.notes.every(note => !note.purpose));
+  const events = (await api("ops/" + id)).events.filter(event => event.is_input);
+  assert.deepEqual(events.map(event => event.actor), view.notes.map(note => note.actor));
+  assert.ok(events.every((e, i) => i === 0 || e.output_offset > events[i-1].output_offset));
+  assert.equal(events[1].message, "网页终端输入");
+  assert.doesNotMatch(JSON.stringify(events), /HUMAN-B/);
+  const replay = connectView();
+  await until(() => replay.read().includes("HUMAN-D"), "missing replay");
+  assert.deepEqual(replay.notes, view.notes);
+  assert.doesNotMatch(await agent("read", id), /网页终端输入|用户|说明只在/);
+  const closed = once(view.ws, "close");
+  await agent("exec", id, "exit");
+  await closed;
+});
+
 test("persistent terminal history remains auditable after disconnect", async (t) => {
   const post = (route, body) => fetch(origin + "/api/" + route, {
     method: "POST",
@@ -539,7 +582,10 @@ test("remote file view follows shell cwd, previews quoted paths and records indi
   await waitState(s => s.cwd === folder);
   await post("terminal/exec", {session, line:"sleep 0.2 && mkdir created"});
   await waitState(s => s.prompt >= 3);
-  const list = await post("terminal/files", {session, kind:"list", path:folder});
+  const list = await post("terminal/files", {session, kind:"list", path:folder, automatic:true});
+  const history = await (await fetch(origin + "/api/ops/" + session)).json();
+  assert.ok(history.events.some(row => row.actor === "system" && row.message.startsWith("自动刷新目录")));
+  assert.ok(history.events.some(row => row.actor === "human" && row.is_input && row.message.startsWith("提交命令 cd")));
   assert.deepEqual(list.entries.map(e => e.name), ["created", "sample.txt"]);
   const file = await post("terminal/files", {session,kind:"preview",path:path.join(folder,"sample.txt")});
   assert.equal(file.text, "preview text");

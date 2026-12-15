@@ -105,6 +105,27 @@
       width: 100%;
       overflow: hidden;
     }
+    .terminal-mount .xterm { padding-left: 54px; }
+    .terminal-mount .xterm .xterm-viewport { background-color: #101a29; }
+    .input-source {
+      display: inline-block;
+      width: 44px;
+      margin-right: 10px;
+      border-radius: 5px;
+      color: #9fcfff;
+      background: #203b5a;
+      font: 600 11px/17px system-ui, sans-serif;
+      text-align: center;
+      vertical-align: middle;
+      user-select: none;
+      pointer-events: none;
+    }
+    .input-source[data-source="agent"] { color: #70ebd2; background: #15413f; }
+    .xterm-decoration.input-source {
+      width: 44px !important;
+      transform: translateX(-54px);
+      box-shadow: inset 0 0 0 1px #ffffff0d;
+    }
     #terminalResizeHandle {
       height: 16px;
       display: grid;
@@ -701,8 +722,8 @@
             id="actor"
           >
             <option value="">全部操作者</option>
-            <option>agent</option>
-            <option>human</option></select
+            <option value="agent">Agent</option>
+            <option value="human">用户</option></select
           ><input type="date" aria-label="操作日期" id="day" />
           <label><input id="riskOnly" type="checkbox"> 仅看高危</label>
         </div>

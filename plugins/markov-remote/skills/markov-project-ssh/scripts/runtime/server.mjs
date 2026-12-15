@@ -38,6 +38,11 @@ for (const table of ["ops", "events"]) {
   if (table === "events" && !columns.some(col => col.name === "output_offset")) {
     db.exec("ALTER TABLE events ADD COLUMN output_offset INTEGER");
   }
+  if (table === "events" && !columns.some(col => col.name === "is_input")) {
+    db.exec("ALTER TABLE events ADD COLUMN is_input INTEGER NOT NULL DEFAULT 0");
+    // Previous versions stored locations only on commands with a purpose.
+    db.exec("UPDATE events SET is_input=1 WHERE output_offset IS NOT NULL AND message LIKE '提交命令 %'");
+  }
 }
 db.exec("CREATE INDEX IF NOT EXISTS by_purpose ON events(op,id) WHERE purpose <> ''");
 for (const suffix of ["-wal", "-shm"]) {
@@ -124,14 +129,15 @@ const all = (query = "", actor = "") =>
     CASE WHEN matched.message LIKE '提交命令 %' THEN substr(matched.message, 6) END AS matching_command
   FROM ops LEFT JOIN events AS matched ON matched.id=(
     SELECT id FROM events WHERE op=ops.id AND (? = '' OR actor = ?)
-      AND ((purpose <> '' AND instr(lower(purpose), lower(?)) > 0)
+      AND ((? = '' AND is_input=1)
+        OR (purpose <> '' AND instr(lower(purpose), lower(?)) > 0)
         OR (? <> '' AND message LIKE '提交命令 %' AND instr(lower(substr(message, 6)), lower(?)) > 0))
     ORDER BY id DESC LIMIT 1
-  ) ORDER BY ops.start DESC, ops.rowid DESC`).all(actor, actor, query, query, query);
-const event = (id, actor, msg, purpose = "", outputOffset = null) =>
+  ) ORDER BY ops.start DESC, ops.rowid DESC`).all(actor, actor, query, query, query, query);
+const event = (id, actor, msg, purpose = "", outputOffset = null, input = false) =>
   db
-    .prepare("insert into events(op,time,actor,message,purpose,output_offset) values(?,?,?,?,?,?)")
-    .run(id, Date.now(), actor, msg, purpose, outputOffset);
+    .prepare("insert into events(op,time,actor,message,purpose,output_offset,is_input) values(?,?,?,?,?,?,?)")
+    .run(id, Date.now(), actor, msg, purpose, outputOffset, Number(input));
 const riskAudit = createRiskAudit(db, event);
 const dir = (id) => path.join(root, "runs", id);
 function createOperation({ id, host, actor, kind, cmd = "", local = "", remote = "", task = "", purpose = "", status }) {
@@ -671,7 +677,7 @@ const server = http.createServer(async (req, res) => {
         summary: summary(op, tail.toString()),
         downloadPath,
         events: resultOnly ? [] : db
-          .prepare("select * from events where op=? order by id")
+          .prepare("SELECT * FROM events WHERE op=? ORDER BY id")
           .all(id),
         output: buf.toString("base64"),
         next: offset + n,
@@ -726,7 +732,7 @@ const terminalAudit = {
     }
   },
   annotations(id, start) {
-    return db.prepare("SELECT purpose, output_offset FROM events WHERE op=? AND purpose <> '' AND output_offset>=? ORDER BY id")
+    return db.prepare("SELECT actor, purpose, output_offset, is_input FROM events WHERE op=? AND output_offset>=? ORDER BY id")
       .all(id, start);
   },
   append(id, data) {

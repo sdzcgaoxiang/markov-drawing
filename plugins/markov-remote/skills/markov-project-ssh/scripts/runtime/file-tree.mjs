@@ -18,15 +18,15 @@ export function createFileTree(root, api) {
     status.textContent = '';
   }
 
-  function request(kind, path) {
-    return api('terminal/files', {session:session.id, kind, path});
+  function request(kind, path, automatic = false) {
+    return api('terminal/files', {session:session.id, kind, path, automatic});
   }
-  async function list(container, path, version) {
+  async function list(container, path, version, automatic = false) {
     const token = {};
     loads.set(container, token);
     container.textContent = '正在读取…';
     try {
-      const data = await request('list', path);
+      const data = await request('list', path, automatic);
       if (version !== generation || !container.isConnected || loads.get(container) !== token) return;
       container.replaceChildren();
       for (const item of data.entries) {
@@ -43,7 +43,7 @@ export function createFileTree(root, api) {
           if (directory) button.setAttribute('aria-expanded', String(expanded.has(child)));
         };
         label();
-        if (directory && expanded.has(child)) void list(children, child, version);
+        if (directory && expanded.has(child)) void list(children, child, version, automatic);
         button.onclick = async () => {
           tree.querySelector('[aria-current="true"]')?.setAttribute('aria-current', 'false');
           button.setAttribute('aria-current', 'true');
@@ -68,11 +68,11 @@ export function createFileTree(root, api) {
       if (data.limited) container.append('仅显示前 500 项');
     } catch (e) { if (version === generation && loads.get(container) === token) container.textContent = e.message; }
   }
-  function refresh() {
+  function refresh(automatic = false) {
     generation++;
-    if (session?.cwd) void list(tree, session.cwd, generation);
+    if (session?.cwd) void list(tree, session.cwd, generation, automatic);
   }
-  root.querySelector('[data-refresh]').onclick = refresh;
+  root.querySelector('[data-refresh]').onclick = () => refresh();
   actions.onclick = async event => {
     const selected = selection;
     if (!selected) return;
@@ -97,6 +97,6 @@ export function createFileTree(root, api) {
       cwd.textContent = next?.cwd || (next ? '等待 Shell 报告目录' : '连接后显示目录');
       tree.replaceChildren();
     }
-    if (changed || updated) refresh();
+    if (changed || updated) refresh(true);
   };
 }

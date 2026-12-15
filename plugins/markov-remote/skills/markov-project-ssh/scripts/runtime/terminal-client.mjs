@@ -97,6 +97,20 @@ function openDisplay(screen, cursorBlink = false) {
   return { term, resize, dispose() { observer.disconnect(); term.dispose(); } };
 }
 
+// Gutter decorations follow xterm scrollback and never enter the PTY or copied text.
+function markInput(term, actor) {
+  const marker = term.registerMarker(0);
+  if (!marker) return;
+  const decoration = term.registerDecoration({ marker });
+  if (!decoration) { marker.dispose(); return; }
+  decoration.onRender(node => {
+    if (node.dataset.source === actor) return;
+    node.classList.add("input-source");
+    node.dataset.source = actor;
+    node.textContent = actor === "agent" ? "Agent" : "用户";
+  });
+}
+
 // Wait for xterm to parse the preceding bytes before reading its prompt.
 // Hold subsequent bytes only during that flush, so the echo follows the note.
 function createWriter(term) {
@@ -105,23 +119,27 @@ function createWriter(term) {
   function write(data) {
     if (disposed) return;
     if (queue) return queue.push(data);
-    if (typeof data !== "string") return term.write(data);
+    if (data instanceof Uint8Array) return term.write(data);
+    const { actor, purpose } = data;
     queue = [];
     term.write("", () => {
       if (disposed) return;
       const buffer = term.buffer.active;
+      const resume = () => {
+        if (disposed) return;
+        if (actor && term.buffer.active.type === "normal") markInput(term, actor);
+        const held = queue;
+        queue = null;
+        for (const item of held) write(item);
+      };
+      if (!purpose || buffer.type !== "normal") return resume();
       const line = buffer.getLine(buffer.baseY + buffer.cursorY);
       const before = line?.translateToString(false, 0, buffer.cursorX) || "";
       // Move a plain, idle prompt down with the command. Leave arbitrary output alone.
       const prompt = !line?.isWrapped && before && before.match(shellPrompt)?.[0] === before &&
         !line.translateToString(true, buffer.cursorX) && !/[\x00-\x1f\x7f-\x9f]/.test(before) ? before : "";
       const prefix = prompt ? "\r\x1b[K" : buffer.cursorX ? "\r\n" : "";
-      if (buffer.type === "normal") {
-        term.write(prefix + "\x1b[1;38;2;94;224;195m◆ 目的 · " + data + "\x1b[0m\r\n" + prompt);
-      }
-      const held = queue;
-      queue = null;
-      for (const item of held) write(item);
+      term.write(prefix + "\x1b[1;38;2;94;224;195m◆ 目的 · " + purpose + "\x1b[0m\r\n" + prompt, resume);
     });
   }
   return { write, dispose() { disposed = true; queue = null; } };
@@ -133,14 +151,15 @@ export function createAuditTerminal(screen) {
   let lastNote = 0;
   return {
     dispose() { writer.dispose(); dispose(); },
-    write(bytes, offset, events) {
+    write(bytes, offset, events, showPurposes) {
       let cursor = 0;
       for (const event of events) {
-        if (!event.purpose || event.id <= lastNote || event.output_offset == null) continue;
+        const purpose = showPurposes ? event.purpose : "";
+        if ((!purpose && !event.is_input) || event.id <= lastNote || event.output_offset == null) continue;
         const end = event.output_offset - offset;
         if (end < cursor || end > bytes.length) continue;
         if (end > cursor) writer.write(bytes.subarray(cursor, end));
-        writer.write(event.purpose);
+        writer.write({ purpose, actor: event.is_input ? event.actor : null });
         cursor = end;
         lastNote = event.id;
       }
@@ -266,6 +285,7 @@ export function createTerminalView(panel) {
     const url = new URL("/terminal/socket", location.href);
     url.protocol = "ws:";
     url.searchParams.set("session", session.id);
+    url.searchParams.set("sources", "1");
     if (purposes) url.searchParams.set("purposes", "1");
     const client = new WebSocket(url);
     client.binaryType = "arraybuffer";
@@ -286,7 +306,7 @@ export function createTerminalView(panel) {
         return;
       }
       const message = JSON.parse(data);
-      if (message.type === "purpose") writer.write(message.purpose);
+      if (message.type === "purpose" || message.type === "input") writer.write(message);
       if (message.type === "exit") {
         status.textContent = message.auditFailed
           ? "会话审计写入失败 · SSH 已停止"

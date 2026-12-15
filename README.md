@@ -100,6 +100,8 @@ Codex 上的旧版插件名为 `archify-markov`。刷新市场并安装 `markov-
 
 助手默认通过 `manage run HOST 'ls -la' --purpose '列出当前目录，寻找目标项目'` 执行命令。它会自动接入或复用共享持久化终端，沿用工作目录和环境变量，等待并返回本条命令的输出与退出码。遇到其他主机、终端忙碌或无可识别的空闲提示符时，保留现有会话并提示检查。
 
+共享终端在命令左侧用蓝色「用户」和绿色「Agent」标注输入来源，历史回放也会显示。网页手动输入默认归为用户，命令行默认归为 Agent。亲自使用命令行时可用 `manage --human run HOST 'pwd'` 标为用户。
+
 助手可以给每条命令附上一句目的。说明会显示在命令上方，可通过「显示操作目的」开关隐藏。展开「操作时间线与审计」可按目的查找历史命令。连接、单次命令和文件传输也支持这个可选参数。
 
 确需隔离执行或审批时使用单次命令。单次命令和文件传输推荐加 `--wait`，例如 `manage download HOST '/mnt/data/report.csv' --wait`。下载成功后会显示本地文件的绝对路径和大小。省略 `--wait` 时，提交后用 `manage wait ID` 确认结果。远端文件使用 POSIX 绝对路径。Windows 优先用 PowerShell，Git Bash 下直接调用 Node 时请参考 [路径转换和结果核验说明](plugins/markov-remote/skills/markov-project-ssh/SKILL.md)。
