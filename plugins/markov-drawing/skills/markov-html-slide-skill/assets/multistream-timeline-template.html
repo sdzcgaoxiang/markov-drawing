@@ -370,7 +370,7 @@ const REPORT_DATA = {
           comp: [
             { s: 0, e: 760, c: "#3b82f6", t: "整段 32K Prefill 计算 (760ms)" },
             { s: 760, e: 940, kind: "warn", t: "等通信 180ms" },
-            { s: 940, e: 1260, kind: "err", t: "等全量 KV 写出 / 碎片整理 (320ms)" },
+            { s: 940, e: 1260, kind: "err", t: "等全量 KV 写出 (320ms)" },
             { s: 1260, e: 1340, c: "#64748b", t: "首Tok", fs: 10 },
           ],
           stream2: [
@@ -613,7 +613,7 @@ const REPORT_DATA = {
             { s: 501, e: 813, c: "#0f766e", l1: "L1 D2H 312ms", l2: "17.0 GB · 54.4 GB/s" },
           ],
           stream3: [
-            { s: 322, e: 813, kind: "waste", t: "resize_() 提前空占 491ms（贯穿整个 L2 前向）" },
+            { s: 322, e: 813, kind: "waste", t: "resize_() 提前空占 491ms" },
             { s: 813, e: 1056, c: "#ea580c", l1: "L1 H2D 243ms", l2: "17.0 GB · 69.7 GB/s" },
           ],
           arrows: [
@@ -636,7 +636,7 @@ const REPORT_DATA = {
           comp: [
             { s: 0, e: 161, c: "#3b82f6", t: "L0 前" },
             { s: 161, e: 322, c: "#3b82f6", t: "L1 前" },
-            { s: 322, e: 501, kind: "warn", t: "流等E0(不停CPU)" },
+            { s: 322, e: 501, kind: "warn", t: "流等 E0" },
             { s: 501, e: 662, c: "#2563eb", t: "L2 前" },
             { s: 662, e: 813, kind: "err", t: "卡Loss 151" },
             { s: 813, e: 855, c: "#64748b", t: "L", fs: 9.5 },
@@ -691,7 +691,7 @@ const REPORT_DATA = {
             { s: 501, e: 813, c: "#0f766e", l1: "L1 D2H 312ms", l2: "与 L2前+Loss 并行" },
           ],
           stream3: [
-            { s: 704, e: 905, kind: "gate", t: "704ms 未完拦截预取" },
+            { s: 704, e: 905, kind: "gate", t: "704ms 拦预取" },
             { s: 914, e: 1157, c: "#ea580c", l1: "L1 H2D 243ms", l2: "按需触发" },
             { s: 1157, e: 1480, c: "#f97316", l1: "L0 H2D 323ms", l2: "跨层预取" },
           ],
@@ -823,7 +823,7 @@ function drawBar(x, y, w, h, b, twoLine, unit) {
       `<text x="${x + w / 2}" y="${y + 14}" text-anchor="middle" font-size="11" font-weight="700" fill="#ffffff">${esc(b.l1)}</text>` +
       `<text x="${x + w / 2}" y="${y + 28}" text-anchor="middle" font-size="9.8" fill="rgba(255,255,255,0.92)">${esc(b.l2 || "")}</text></g>`;
   }
-  const text = w >= 20 ? esc(b.t || b.l1 || "") : "";
+  const text = w >= 16 ? esc(b.t || b.l1 || "") : "";
   return `<g>${titleTag}<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="4" fill="${b.c}"/>` +
     (text ? `<text x="${x + w / 2}" y="${y + h / 2 + 4}" text-anchor="middle" font-size="${fs}" font-weight="600" fill="#ffffff">${text}</text>` : "") +
     `</g>`;
@@ -884,7 +884,7 @@ function renderDetail(scn) {
     stream2: { y: 74, h: 36 },
     stream3: { y: 122, h: 36 },
   };
-  const resTop = 198, resBot = 352;
+  const resTop = 214, resBot = 356;
   const ry = v => resBot - (v / scn.resource.maxVal) * (resBot - resTop);
 
   let s = `<defs>
@@ -942,8 +942,7 @@ function renderDetail(scn) {
 
   // Divider & Synchronized Resource Occupancy Step Curve
   s += `<line x1="${SX}" y1="176" x2="${W - 20}" y2="176" stroke="var(--border)" stroke-width="1.2"/>`;
-  s += `<text x="${SX - 10}" y="220" text-anchor="end" font-size="12" font-weight="700" fill="var(--text)">${esc(scn.resource.title1)}</text>`;
-  s += `<text x="${SX - 10}" y="236" text-anchor="end" font-size="10.5" fill="var(--muted)">${esc(scn.resource.title2)}</text>`;
+  s += `<text x="${SX}" y="194" text-anchor="start" font-size="11.5" font-weight="700" fill="var(--text)">${esc(scn.resource.title1)} <tspan font-weight="500" fill="var(--muted)">· ${esc(scn.resource.title2)}</tspan></text>`;
 
   scn.resource.guides.forEach(g => {
     const y = ry(g.val);

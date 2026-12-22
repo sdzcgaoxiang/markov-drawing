@@ -54,6 +54,62 @@ agy plugin list
 | [codex-output-polish](plugins/markov-drawing/skills/codex-output-polish/SKILL.md) | 对 Codex 产出的各类工程结果（Archify 图谱、交互式数据 HTML 报告、Markdown 报告/方案/验收文档、SVG 图件）做二次精修、去源码腔与黑话、构建链防呆及无头浏览器目视验收；与 `markov-html-slide-skill` 联动，支持从全量报告派生线性简报页 | Markov 团队工程精修沉淀 |
 | [code-learning-explainer](plugins/markov-drawing/skills/code-learning-explainer/SKILL.md) | 依据源码讲解模块结构、计算过程与运行时行为，附名词库与源码证据对照 | Markov 团队沉淀 |
 
+### 效果预览与技能选型
+
+不确定该点名哪个技能时，可先看下面的**场景速查**与**实际渲染效果**：
+
+| 想做的交付物 | 推荐技能 / 模板 |
+| :--- | :--- |
+| 画系统架构图、调用时序图、数据流/状态机，或用一页交互 HTML 代替一页 PPT 讲清机制 | **`archify`**（原生图谱 / 单页 Explainer） |
+| 展示多参数仿真扫描曲线、筛选对比不同配置，并带全量逐点明细表与 CSV 下载 | **`markov-html-slide-skill`** · 模板 1（仿真结果交互汇报） |
+| 一页线性讲透硬件实测、瓶颈根因与硬件拓扑联动（如 `关键结论.html`） | **`markov-html-slide-skill`** · 模板 2（系统实测与拓扑联动简报） |
+| 分析 NPU/GPU 多流并发调度与 HBM 峰值（推理拆 Prefill、PD 分离 KV 外传、训练激活卸载） | **`markov-html-slide-skill`** · 模板 3（多流调度时间轴与资源水位对比） |
+| 输出可二次编辑的 `.pptx` 中文汇报稿 | **`ppt-production`** |
+| 对已有 HTML 报告、Markdown 文档或图谱做去黑话精修、构建防呆与无头浏览器终检 | **`codex-output-polish`** |
+| 带着源码文件、行号与名词库把复杂代码模块讲透 | **`code-learning-explainer`** |
+
+#### 1. `archify`：交互式架构图与单页 Explainer
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>系统架构 / 流程 / 时序交互图</strong><br>
+      适合讲清模块边界、数据流向、变更对比，支持缩放、节点详情展开及 SVG/PNG 导出。<br><br>
+      <img src="docs/screenshots/archify-architecture.png" alt="archify 交互式架构图效果" />
+    </td>
+    <td width="50%" valign="top">
+      <strong>单页 HTML Explainer（代替一页 PPT）</strong><br>
+      适合把故障诊断、机制对比或设计结论压缩进一页，直接给出结论、步骤、对照表与依据。<br><br>
+      <img src="docs/screenshots/archify-explainer.png" alt="archify 单页 Explainer 效果" />
+    </td>
+  </tr>
+</table>
+
+#### 2. `markov-html-slide-skill` · 模板 1：仿真结果交互汇报
+
+适合多模型、多卡数、多上下文长度的仿真结果扫描与交互筛选（内置示例见 [html-report-template.html](plugins/markov-drawing/skills/markov-html-slide-skill/assets/html-report-template.html)）：
+
+![markov-html-slide-skill 模板 1 仿真结果交互汇报效果](docs/screenshots/html-slide-sim-report.png)
+
+#### 3. `markov-html-slide-skill` · 模板 3：多流调度时间轴与资源水位对比
+
+适合分析 **NPU/GPU 多流并行、计算-通信/搬运重叠、显存撞车与分配器水位**（内置双场景离线模板见 [multistream-timeline-template.html](plugins/markov-drawing/skills/markov-html-slide-skill/assets/multistream-timeline-template.html)）：
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>场景示例 A · 推理拆 Prefill 与 PD 分离 KV 外传</strong><br>
+      同轴对比整段 Prefill / 串行拆块 / 三流流水 / PD 异步外传，联动展示计算流、通信流、KV 搬运流与卡内 HBM 峰值（GiB）。<br><br>
+      <img src="docs/screenshots/html-slide-multistream-prefill.png" alt="模板 3 推理拆 Prefill 多流与 HBM 峰值效果" />
+    </td>
+    <td width="50%" valign="top">
+      <strong>场景示例 B · 训练激活异步卸载与分配器记账</strong><br>
+      同轴对比过早分配 / 设备侧流等待 / 主机背压 / 字节预算门禁，直观定位 4 份撞车、Loss 卡死与 101ms 重叠收益。<br><br>
+      <img src="docs/screenshots/html-slide-multistream-offload.png" alt="模板 3 训练激活卸载多流与分配器水位效果" />
+    </td>
+  </tr>
+</table>
+
 ### 运行环境
 
 - 绘制 Archify 图需要 Node.js 18 或更高版本。浏览器验证和部分导出功能需要 Chrome 或 Chromium。
