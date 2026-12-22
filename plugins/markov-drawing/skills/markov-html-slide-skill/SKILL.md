@@ -7,7 +7,7 @@ description: Use when creating or editing browser-based HTML slides or linear te
 
 用浏览器可直接离线打开的 HTML 呈现技术汇报与实测结果。延续用户给的页面比例、参考版式和讲述顺序；未指定时，根据汇报目标在下方的**多模板体系**中选用最匹配的一种。
 
-> **来源说明**：本技能的交互式仿真结果报告底座（`assets/html-report-template.html` 与逐页汇报主干）源自**王喆**的绘图技能；在此基础上扩充了「系统实测与拓扑联动简报」模板及通用工程绘图规范。
+> **来源说明**：本技能的交互式仿真结果报告底座（`assets/html-report-template.html` 与逐页汇报主干）源自**王喆**的绘图技能；在此基础上扩充了「系统实测与拓扑联动简报」「多流调度时间轴与资源水位对比」模板及通用工程绘图规范。
 
 ---
 
@@ -19,6 +19,7 @@ description: Use when creating or editing browser-based HTML slides or linear te
 | :--- | :--- | :--- | :--- |
 | **模板 1：仿真结果交互汇报模板**（王喆底座） | [html-report-template.html](assets/html-report-template.html) | 仿真参数扫描、多策略对比、逐页汇报、需要全量点表筛选与 CSV 下载的场景 | 章节导航、筛选器、主图、选点拆解、逐点表、统计附录；内置虚构样例数据演示交互 |
 | **模板 2：系统实测与拓扑联动简报** | [系统实测与拓扑联动简报规范](references/system-benchmark-briefing.md) | 硬件实测评估、瓶颈根因拆解、多阶段实验收口，需要「一页线性讲透」的评审简报（如 `关键结论.html`） | 首屏三栏目标卡 + KPI + 分界条、`PART 01..N` 色带、右侧独立标注列对比柱状图、高保真硬件拓扑联动（带「展开拓扑细节」开关）、异常波形锚点直跳根因卡片 |
+| **模板 3：多流调度时间轴与资源水位对比** | [multistream-timeline-template.html](assets/multistream-timeline-template.html) · [规范](references/multistream-timeline-briefing.md) | NPU/GPU 多流并发调度与 HBM 峰值分析：如推理 Chunked Prefill 拆块、PD 分离 KV 外传、训练激活 D2H/H2D 卸载、通信-计算重叠诊断 | 四方案同轴总览（点击联动）+ 单方案三流精确时间轴与跨流事件箭头 + 同轴同步 HBM/分配器水位阶梯曲线 + 撞车/空泡贯通高亮 + 浅/深色纯离线内联样式；内置推理拆 Prefill 与训练卸载两组样例 |
 
 - **通用绘图与排版细则**：所有模板统一遵循 [HTML 技术汇报通用绘图与排版规范](references/chart-and-layout-guide.md)（含右侧独立标注列、主指标锚定 Bound 线、强对照高亮框、统一拓扑风格、去黑话与图例零歧义）。
 - **与 `codex-output-polish` 的联动**：
@@ -42,6 +43,13 @@ description: Use when creating or editing browser-based HTML slides or linear te
 
 - **从已有全量报告派生**：保留原 `index.html` 与原始归档，用独立构建脚本读取同一份 `data.json` 生成简报页（如 `关键结论.html`），两页互相提供跳转入口，确保数据同源。
 - **从零新建**：按 `PART 00`（三栏首屏 + KPI + 分界条）→ `PART 01..N`（分阶段实验图与异常锚点跳转）→ 根因与高保真硬件拓扑联动板 → 最终工程标尺表的顺序搭建单页离线 HTML。
+
+### 使用模板 3（多流调度时间轴与资源水位对比）
+
+分析 NPU/GPU 多流并行调度与 HBM 显存水位（如推理 Chunked Prefill 拆块、PD 分离异步 KV 传输、训练激活卸载 D2H/H2D 掩盖与分配器记账）时，复制 [多流调度时间轴模板](assets/multistream-timeline-template.html) 并参考 [多流调度时间轴规范](references/multistream-timeline-briefing.md)：
+
+- **替换数据驱动全页**：更新脚本内 `REPORT_DATA`（各场景的 `maxT`、`lanes`、`resource`、`schemes`、对照表与审校备忘），填入真实实测或结构推演数据后将 `isExample` 设为 `false`。
+- **保持同轴与上下对齐**：所有对比方案共用同一 `maxT` 横轴，确保图 2 三流色块、跨流箭头与下方 HBM 阶梯曲线在像素级严格对齐。
 
 ---
 

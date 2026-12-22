@@ -1,0 +1,1067 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>多流调度时间轴与资源水位对比模板</title>
+<style>
+:root{
+  color-scheme:light;
+  --bg:#f3f5f8;
+  --surface:#ffffff;
+  --soft:#f6f8fb;
+  --text:#162234;
+  --muted:#58677a;
+  --grid:#d7e0ea;
+  --border:#cbd5e1;
+  --primary:#2563eb;
+  --primary-fg:#ffffff;
+  --secondary:#eff6ff;
+  --secondary-fg:#1d4ed8;
+  --success:#16a34a;
+  --warning:#d97706;
+  --error:#dc2626;
+  --teal:#0d9488;
+  --orange:#ea580c;
+  --violet:#7c3aed;
+  --radius:14px;
+  --shadow:0 2px 10px rgba(20,36,60,.05);
+}
+:root[data-theme=dark]{
+  color-scheme:dark;
+  --bg:#0f1722;
+  --surface:#172230;
+  --soft:#1e2c3d;
+  --text:#e6edf5;
+  --muted:#a6b6c8;
+  --grid:#2f3e52;
+  --border:#38495e;
+  --primary:#60a5fa;
+  --primary-fg:#0b1220;
+  --secondary:#1e3048;
+  --secondary-fg:#93c5fd;
+  --success:#4ade80;
+  --warning:#fbbf24;
+  --error:#f87171;
+  --teal:#2dd4bf;
+  --orange:#fb923c;
+  --violet:#a78bfa;
+  --shadow:0 2px 12px rgba(0,0,0,.28);
+}
+*{box-sizing:border-box}
+body{
+  margin:0;
+  background:var(--bg);
+  color:var(--text);
+  font:14px/1.6 "PingFang SC","Noto Sans SC",system-ui,-apple-system,sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+main{max-width:1280px;margin:0 auto;padding:22px 20px 44px}
+h1,h2,h3{margin:0;line-height:1.35}
+h1{font-size:21px;letter-spacing:-.01em}
+h2{font-size:15px}
+p{margin:6px 0 0}
+code{
+  font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+  font-size:.92em;
+  background:var(--soft);
+  padding:1px 5px;
+  border-radius:4px;
+}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-variant-numeric:tabular-nums}
+.card{
+  background:var(--surface);
+  border:1px solid var(--grid);
+  border-radius:var(--radius);
+  padding:16px 18px;
+  box-shadow:var(--shadow);
+}
+.stack{display:flex;flex-direction:column;gap:16px}
+.row-between{display:flex;flex-wrap:wrap;align-items:flex-start;justify-content:space-between;gap:10px 14px}
+.row-center{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px}
+.eyebrow{font-size:12px;font-weight:700;color:var(--primary);letter-spacing:.02em}
+.sub{font-size:12.5px;color:var(--muted)}
+.notice{
+  margin-top:8px;
+  padding:7px 11px;
+  border-radius:8px;
+  border:1px dashed var(--border);
+  background:var(--soft);
+  color:var(--muted);
+  font-size:12px;
+}
+.pill{
+  display:inline-flex;align-items:center;gap:6px;
+  padding:4px 10px;border-radius:999px;
+  border:1px solid var(--grid);background:var(--soft);
+  color:var(--muted);font-size:12px;
+}
+.btn{
+  appearance:none;
+  border:1px solid var(--border);
+  background:var(--surface);
+  color:var(--text);
+  border-radius:8px;
+  padding:6px 12px;
+  font:inherit;
+  font-size:12.5px;
+  font-weight:600;
+  cursor:pointer;
+  transition:background .15s,border-color .15s,color .15s;
+}
+.btn:hover{border-color:var(--primary)}
+.btn:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.btn.active{
+  background:var(--primary);
+  border-color:var(--primary);
+  color:var(--primary-fg);
+}
+.btn-sm{padding:5px 10px;font-size:12px;border-radius:7px}
+
+.exec-grid{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:12px;
+  margin-top:12px;
+}
+.exec-box{
+  border:1px solid var(--grid);
+  background:var(--soft);
+  border-radius:10px;
+  padding:11px 13px;
+  font-size:12.5px;
+}
+.exec-box .title{font-weight:700;margin-bottom:4px}
+.exec-box p{margin:0;color:var(--muted);line-height:1.58}
+.exec-box strong{color:var(--text)}
+
+.kpi-grid{
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:10px;
+  margin-top:12px;
+}
+.kpi{
+  border:1px solid var(--grid);
+  background:var(--soft);
+  border-radius:10px;
+  padding:11px 13px;
+  cursor:pointer;
+  transition:border-color .15s,transform .12s;
+}
+.kpi:hover{border-color:var(--primary);transform:translateY(-1px)}
+.kpi.selected{border-color:var(--primary);box-shadow:0 0 0 1px var(--primary) inset}
+.kpi .k{font-size:12px;color:var(--muted)}
+.kpi .v{font-size:17px;font-weight:800;margin-top:3px}
+.kpi .d{font-size:11.5px;color:var(--muted);margin-top:4px;line-height:1.45}
+
+.legend{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;font-size:12px;color:var(--muted)}
+.legend-item{display:inline-flex;align-items:center;gap:5px}
+.swatch{display:inline-block;width:11px;height:11px;border-radius:3px}
+.swatch.dashed{background:transparent!important;border:1.5px dashed}
+
+.svg-wrap{width:100%;overflow-x:auto;margin-top:10px}
+svg.chart{width:100%;min-width:780px;height:auto;display:block}
+.overview-row{cursor:pointer}
+.overview-row:hover rect.row-bg{stroke-opacity:.9}
+
+.detail-head{
+  padding-bottom:10px;
+  border-bottom:1px solid var(--grid);
+}
+.banner{
+  margin-top:12px;
+  padding:9px 13px;
+  border-radius:9px;
+  border:1px solid var(--border);
+  font-size:12.5px;
+  line-height:1.6;
+}
+
+.bottom-grid{
+  display:grid;
+  grid-template-columns:minmax(0,2fr) minmax(0,1fr);
+  gap:16px;
+}
+.table-wrap{width:100%;overflow-x:auto;margin-top:10px}
+table{width:100%;border-collapse:collapse;font-size:12.5px;min-width:580px}
+th,td{padding:8px 9px;border-bottom:1px solid var(--grid);text-align:left;vertical-align:top;line-height:1.5}
+th{color:var(--muted);font-weight:700;background:var(--soft)}
+tbody tr:last-child td{border-bottom:none}
+.note-list{display:flex;flex-direction:column;gap:10px;margin-top:10px}
+.note-item{
+  padding:10px 12px;
+  border-radius:9px;
+  border:1px solid var(--grid);
+  background:var(--soft);
+  font-size:12.5px;
+  color:var(--muted);
+  line-height:1.58;
+}
+.note-item .nt{font-weight:700;color:var(--text);margin-bottom:3px}
+.note-item strong{color:var(--text)}
+.foot{margin-top:8px;font-size:12px;color:var(--muted);line-height:1.55}
+
+@media (max-width:980px){
+  .exec-grid{grid-template-columns:1fr}
+  .kpi-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .bottom-grid{grid-template-columns:1fr}
+}
+@media (max-width:600px){
+  main{padding:14px 12px 32px}
+  .kpi-grid{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+<main class="stack">
+
+  <!-- Header & 3 Executive Takeaway Cards -->
+  <header class="card">
+    <div class="row-between">
+      <div>
+        <div id="hdr-eyebrow" class="eyebrow"></div>
+        <h1 id="hdr-title"></h1>
+      </div>
+      <div class="row-center">
+        <span class="pill mono">快捷键 1–4 切换方案</span>
+        <button id="theme-toggle" class="btn btn-sm" type="button" onclick="toggleTheme()">切换深色</button>
+      </div>
+    </div>
+    <div id="example-notice" class="notice" hidden>
+      本页内置两组通用工程样例（推理 Chunked Prefill 拆块调度 / 训练激活异步卸载），用于演示「多方案同轴总览 + 三流精确时间轴 + 同步资源水位阶梯图」交互。复用交付时请替换脚本中的 <code>REPORT_DATA</code> 并将 <code>isExample</code> 设为 <code>false</code>。
+    </div>
+    <div id="exec-cards" class="exec-grid"></div>
+  </header>
+
+  <!-- Scenario Switcher & KPI Strip -->
+  <section class="card">
+    <div class="row-between">
+      <div class="row-center">
+        <span style="font-size:13px;font-weight:700">切换分析场景：</span>
+        <div id="scenario-btns" class="row-center" role="group" aria-label="场景切换"></div>
+      </div>
+      <span id="scenario-anchor" class="sub mono"></span>
+    </div>
+    <div id="kpi-strip" class="kpi-grid"></div>
+  </section>
+
+  <!-- Chart 1: Same-Axis Multi-Scheme Overview -->
+  <section class="card">
+    <div class="row-between">
+      <div>
+        <h2>图 1 · 四方案同轴总览（同一时间轴横比快慢、等待空泡与资源峰值）</h2>
+        <p id="overview-sub" class="sub"></p>
+      </div>
+      <div id="legend-strip" class="legend"></div>
+    </div>
+    <div class="svg-wrap">
+      <svg id="svg-overview" class="chart" viewBox="0 0 980 404" role="img" aria-label="四方案同轴总览"></svg>
+    </div>
+    <p id="overview-foot" class="foot"></p>
+  </section>
+
+  <!-- Chart 2: Deep-Dive 3-Stream Timeline + Synchronized Resource Occupancy Step Curve -->
+  <section class="card">
+    <div class="row-between detail-head">
+      <div>
+        <h2 id="detail-heading">图 2 · 单方案三流详细时间轴 + 同步资源水位曲线（点击切换深入拆解）</h2>
+        <p id="detail-sub" class="sub"></p>
+      </div>
+      <div id="detail-btns" class="row-center" role="group" aria-label="单方案切换"></div>
+    </div>
+
+    <div id="detail-banner" class="banner"></div>
+
+    <div class="svg-wrap">
+      <svg id="svg-detail" class="chart" viewBox="0 0 980 384" role="img" aria-label="单方案三流与资源水位详细时间轴"></svg>
+    </div>
+  </section>
+
+  <!-- Chart 3: Comparison Matrix + Engineering Audit Notes -->
+  <div class="bottom-grid">
+    <section class="card">
+      <h2 id="table-title"></h2>
+      <div class="table-wrap">
+        <table id="compare-table"></table>
+      </div>
+    </section>
+    <section class="card">
+      <h2 id="notes-title"></h2>
+      <div id="audit-notes" class="note-list"></div>
+    </section>
+  </div>
+
+</main>
+
+<script>
+const REPORT_DATA = {
+  isExample: true,
+  defaultScenario: "prefill",
+  scenarios: {
+    prefill: {
+      btnLabel: "样例 1 · 推理 Chunked Prefill 拆块（NPU 计算 / 通信 / KV 与 HBM 峰值）",
+      eyebrow: "NPU 推理多流调度分析 · 32K 上下文 · 96 GiB 卡内显存 · 虚构示范数据",
+      title: "推理拆 Prefill 调度全景对比：整段执行 vs 串行拆块 vs 三流流水 vs PD 异步外传",
+      anchor: "基准口径：静态权重 24 GiB · 全量 KV 16 GiB · 4 块×8K · KV 外传带宽 50 GB/s",
+      maxT: 1460,
+      tickStep: 200,
+      timeUnit: "ms",
+      overviewSub: "四套方案锚定在同一 0→1460 ms 横轴；点击任意方案行或上方 KPI 卡，立即在图 2 拆解三流交接与 HBM 峰值曲线。",
+      overviewFoot: "注：本样例展示为何该图型适合分析 NPU 拆 Prefill 收益——既能横比 TTFT 端到端时延，又能把「块间串行空泡」与「Attention 瞬态激活尖峰」精准对齐到同一时间轴。",
+      detailSub: "上方为计算流 / 通信流 / KV 搬运流的精确毫秒交接与跨流同步箭头，下方同一时间轴同步绘制卡内 HBM 实时占用（GiB）。",
+      overviewSecondLane: { key: "stream3", label: "KV 搬运流" },
+      lanes: [
+        { key: "comp", label: "计算流 (Compute)" },
+        { key: "stream2", label: "通信流 (Comm)" },
+        { key: "stream3", label: "KV 搬运流 (Transfer)" },
+      ],
+      legend: [
+        { color: "#3b82f6", label: "Prefill 计算" },
+        { color: "#64748b", label: "首 Token / 移交" },
+        { color: "#0d9488", label: "通信 (AllGather/Reduce)" },
+        { color: "#ea580c", label: "KV 写回 / 外传" },
+        { color: "#d97706", label: "串行等待 / 尾块暴露", dashed: true },
+        { color: "#dc2626", label: "撞线风险 / 长阻塞", dashed: true },
+      ],
+      resource: {
+        title1: "HBM 占用",
+        title2: "卡内实时 (GiB)",
+        maxVal: 96,
+        unit: " GiB",
+        guides: [
+          { val: 24, label: "24G 权重", color: "muted" },
+          { val: 48, label: "48G", color: "success" },
+          { val: 72, label: "72G 警戒", color: "warning" },
+          { val: 92, label: "92G 红线", color: "error" },
+        ],
+      },
+      headerCards: [
+        {
+          title: "① 整段 Prefill 痛点",
+          color: "var(--error)",
+          html: "32K 一次算完会在 Attention 中间激活与分数矩阵处叠出 <strong>48 GiB 瞬态尖峰</strong>，总显存冲至 <strong>88 GiB (92%)</strong>，且通信与全量 KV 写出完全串行在计算之后，TTFT 拖至 <strong>1,340 ms</strong>。",
+        },
+        {
+          title: "② 仅拆块不流水为何反而更慢",
+          color: "var(--warning)",
+          html: "串行拆 2 块虽把峰值显存压到 <strong>64 GiB</strong>，但每块算完都要空等本块通信 + KV 落盘（单次空泡 <strong>250 ms</strong>），两次串行阻塞叠加后 TTFT 反增至 <strong>1,380 ms</strong>。",
+        },
+        {
+          title: "③ 流水拆块 + PD 异步外传",
+          color: "var(--success)",
+          html: "拆 4 块叠加三流并行把前 3 块通信/KV 全部埋入下一块计算，TTFT 降至 <strong>1,095 ms</strong>；若进一步采用 PD 分离逐块外传 + K=2 背压释放，P 节点峰值锁死 <strong>44 GiB</strong> 且 TTFT 压至 <strong>1,025 ms</strong>。",
+        },
+      ],
+      kpis: [
+        { schemeId: "full", k: "① 整段 32K Prefill（基线）", v: "1,340 ms", d: "HBM 峰值 88 GiB (92% 逼近 OOM) · 通信与 KV 全串行", col: "var(--error)" },
+        { schemeId: "serial2", k: "② 串行拆 2 块（16K×2）", v: "1,380 ms", d: "峰值降至 64 GiB · 但块间等通信+KV 产生 500 ms 总空泡", col: "var(--warning)" },
+        { schemeId: "pipe4", k: "③ 流水拆 4 块（三流重叠）", v: "1,095 ms", d: "TTFT 降 18.3% · 峰值 52 GiB · 仅尾块暴露 130 ms", col: "var(--primary)" },
+        { schemeId: "pd_bp", k: "④ PD 分离 + 异步 KV 背压", v: "1,025 ms", d: "TTFT 降 23.5% · P 节点恒定 ≤44 GiB · 长上下文不膨胀", col: "var(--success)" },
+      ],
+      schemes: [
+        {
+          id: "full",
+          tabLabel: "① 整段 Prefill",
+          name: "① 基线：整段 32K Prefill（无拆块 · 瞬态激活冲顶 88 GiB）",
+          shortRight: "1,340 ms · 峰值 88 GiB (92% 危险)",
+          color: "#dc2626",
+          banner: "整段基线：0→760 ms 一次性执行 32K Attention 与 FFN，中间激活与分数矩阵把卡内显存推高至 88 GiB（距 92 GiB 红线仅剩 4 GiB 余量）；760 ms 算完后计算流依次空等 180 ms 通信与 320 ms 全量 KV 写出，直到 1,260 ms 才能产出首 Token。",
+          comp: [
+            { s: 0, e: 760, c: "#3b82f6", t: "整段 32K Prefill 计算 (760ms)" },
+            { s: 760, e: 940, kind: "warn", t: "等通信 180ms" },
+            { s: 940, e: 1260, kind: "err", t: "等全量 KV 写出 / 碎片整理 (320ms)" },
+            { s: 1260, e: 1340, c: "#64748b", t: "首Tok", fs: 10 },
+          ],
+          stream2: [
+            { s: 760, e: 940, c: "#0d9488", l1: "全量通信 180ms", l2: "跨卡聚合阻塞计算流" },
+          ],
+          stream3: [
+            { s: 940, e: 1260, c: "#ea580c", l1: "全量 KV 写出 320ms", l2: "16 GiB · 50 GB/s" },
+          ],
+          arrows: [
+            { t: 760, from: "comp", to: "stream2", color: "#d97706" },
+            { t: 940, from: "stream2", to: "stream3", color: "#dc2626" },
+            { t: 1260, from: "stream3", to: "comp", color: "#dc2626" },
+          ],
+          highlight: { s: 440, e: 940, color: "#dc2626", label: "440→940ms 显存冲顶 88 GiB (逼近红线)" },
+          resPts: [[0,24],[120,58],[440,88],[940,88],[940,48],[1260,48],[1260,40],[1340,40]],
+          resNotes: [
+            { t: 690, val: 91, text: "瞬态激活+KV 冲顶 88 GiB (92%)", color: "#dc2626" },
+            { t: 1120, val: 54, text: "全量 KV 串行写出阶段", color: "#d97706" },
+          ],
+        },
+        {
+          id: "serial2",
+          tabLabel: "② 串行拆 2 块",
+          name: "② 方案 A：串行拆 2 块（16K×2 · 显存降了但块间空泡反拖慢）",
+          shortRight: "1,380 ms (+3%) · 峰值 64 GiB",
+          color: "#d97706",
+          banner: "串行拆块陷阱：把 32K 拆成两段 16K 后，瞬态激活减半使峰值显存降至 64 GiB；但由于未解耦通信流与 KV 流，Chunk 0 算完后计算流硬等 90 ms 通信 + 160 ms KV 写回才启动 Chunk 1，累计 500 ms 串行空泡反而让 TTFT 慢于整段基线。",
+          comp: [
+            { s: 0, e: 390, c: "#3b82f6", t: "Chunk 0 计算 (390ms)" },
+            { s: 390, e: 640, kind: "warn", t: "串行空等 250ms" },
+            { s: 640, e: 1050, c: "#2563eb", t: "Chunk 1 计算 (410ms)" },
+            { s: 1050, e: 1300, kind: "warn", t: "串行空等 250ms" },
+            { s: 1300, e: 1380, c: "#64748b", t: "首Tok", fs: 10 },
+          ],
+          stream2: [
+            { s: 390, e: 480, c: "#0d9488", l1: "C0 通信", l2: "90ms" },
+            { s: 1050, e: 1140, c: "#0f766e", l1: "C1 通信", l2: "90ms" },
+          ],
+          stream3: [
+            { s: 480, e: 640, c: "#ea580c", l1: "C0 KV 160ms", l2: "8 GiB · 50 GB/s" },
+            { s: 1140, e: 1300, c: "#f97316", l1: "C1 KV 160ms", l2: "8 GiB · 50 GB/s" },
+          ],
+          arrows: [
+            { t: 390, from: "comp", to: "stream2", color: "#d97706" },
+            { t: 640, from: "stream3", to: "comp", color: "#d97706", dashed: true },
+            { t: 1050, from: "comp", to: "stream2", color: "#d97706" },
+            { t: 1300, from: "stream3", to: "comp", color: "#d97706", dashed: true },
+          ],
+          highlight: { s: 390, e: 640, color: "#d97706", label: "块间串行空泡 250ms × 2" },
+          resPts: [[0,24],[80,56],[390,56],[640,32],[720,64],[1050,64],[1300,40],[1380,40]],
+          resNotes: [
+            { t: 880, val: 69, text: "峰值压至 64 GiB（安全）", color: "#d97706" },
+            { t: 515, val: 40, text: "块间等待吞掉收益", color: "#d97706" },
+          ],
+        },
+        {
+          id: "pipe4",
+          tabLabel: "③ 流水拆 4 块",
+          name: "③ 方案 B：流水线拆 4 块（8K×4 · 三流并发掩盖前 3 块通信与 KV）",
+          shortRight: "1,095 ms (-18%) · 峰值 52 GiB",
+          color: "#2563eb",
+          banner: "三流流水拆块：将 32K 细拆为 4×8K 块，C0 算完立即在通信流与 KV 流异步收尾，计算流无缝起跑 C1（同理 C1→C2、C2→C3）。前 3 块通信（150 ms）与 KV（240 ms）被完全掩盖，仅最后一块 C3 暴露 130 ms 收尾，峰值显存随本地累计 KV 缓步升至 52 GiB。",
+          comp: [
+            { s: 0, e: 210, c: "#3b82f6", t: "C0 计算 (210)" },
+            { s: 210, e: 425, c: "#2563eb", t: "C1 计算 (215)" },
+            { s: 425, e: 650, c: "#3b82f6", t: "C2 计算 (225)" },
+            { s: 650, e: 885, c: "#2563eb", t: "C3 计算 (235)" },
+            { s: 885, e: 1015, kind: "warn", t: "尾块 130ms" },
+            { s: 1015, e: 1095, c: "#64748b", t: "首Tok", fs: 10 },
+          ],
+          stream2: [
+            { s: 210, e: 260, c: "#0d9488", t: "C0通", fs: 9.5 },
+            { s: 425, e: 475, c: "#0d9488", t: "C1通", fs: 9.5 },
+            { s: 650, e: 700, c: "#0d9488", t: "C2通", fs: 9.5 },
+            { s: 885, e: 935, c: "#0f766e", t: "C3通", fs: 9.5 },
+          ],
+          stream3: [
+            { s: 260, e: 340, c: "#ea580c", t: "C0 KV", fs: 10 },
+            { s: 475, e: 555, c: "#ea580c", t: "C1 KV", fs: 10 },
+            { s: 700, e: 780, c: "#ea580c", t: "C2 KV", fs: 10 },
+            { s: 935, e: 1015, c: "#f97316", t: "C3 KV", fs: 10 },
+          ],
+          arrows: [
+            { t: 210, from: "comp", to: "stream2", color: "#2563eb" },
+            { t: 425, from: "comp", to: "stream2", color: "#2563eb" },
+            { t: 650, from: "comp", to: "stream2", color: "#2563eb" },
+            { t: 885, from: "comp", to: "stream2", color: "#d97706" },
+            { t: 1015, from: "stream3", to: "comp", color: "#d97706", dashed: true },
+          ],
+          highlight: { s: 885, e: 1015, color: "#2563eb", label: "仅尾块 C3 暴露 130ms" },
+          resPts: [[0,24],[40,40],[210,40],[260,44],[425,44],[475,48],[650,48],[700,52],[885,52],[1015,40],[1095,40]],
+          resNotes: [
+            { t: 740, val: 58, text: "本地累积 KV → 峰值 52 GiB (54%)", color: "#2563eb" },
+          ],
+        },
+        {
+          id: "pd_bp",
+          tabLabel: "④ PD 异步外传",
+          name: "④ 方案 C：PD 分离 + 块内通信重叠 + 逐块异步 KV 外传（含 K=2 背压）",
+          shortRight: "1,025 ms (-24%) · P 节点恒定 ≤44 GiB",
+          color: "#16a34a",
+          banner: "PD 分离最优流水：块内微步把 45 ms 通信直接压进本块 FFN 掩盖；每块算完立即通过独立搬运流把 4 GiB KV 异步外传至 D 节点并在传完后即刻回收本地槽位（主机侧 K=2 在途背压）。P 节点显存锯齿封顶在 44 GiB，即使上下文扩展至 128K 也不膨胀，总时延压至 1,025 ms。",
+          comp: [
+            { s: 0, e: 210, c: "#3b82f6", t: "C0 计算 (210)" },
+            { s: 210, e: 425, c: "#2563eb", t: "C1 计算 (215)" },
+            { s: 425, e: 650, c: "#3b82f6", t: "C2 计算 (225)" },
+            { s: 650, e: 885, c: "#2563eb", t: "C3 计算 (235)" },
+            { s: 885, e: 965, kind: "bp", t: "尾块 80", fs: 10 },
+            { s: 965, e: 1025, c: "#64748b", t: "移交", fs: 10 },
+          ],
+          stream2: [
+            { s: 165, e: 210, c: "#0d9488", t: "C0通", fs: 9.5 },
+            { s: 380, e: 425, c: "#0d9488", t: "C1通", fs: 9.5 },
+            { s: 605, e: 650, c: "#0d9488", t: "C2通", fs: 9.5 },
+            { s: 840, e: 885, c: "#0f766e", t: "C3通", fs: 9.5 },
+          ],
+          stream3: [
+            { s: 210, e: 290, c: "#ea580c", t: "C0外传", fs: 10 },
+            { s: 425, e: 505, c: "#ea580c", t: "C1外传", fs: 10 },
+            { s: 650, e: 730, c: "#ea580c", t: "C2外传", fs: 10 },
+            { s: 885, e: 965, c: "#f97316", t: "C3外传", fs: 10 },
+          ],
+          arrows: [
+            { t: 210, from: "comp", to: "stream3", color: "#16a34a" },
+            { t: 425, from: "comp", to: "stream3", color: "#16a34a" },
+            { t: 650, from: "comp", to: "stream3", color: "#16a34a" },
+            { t: 885, from: "comp", to: "stream3", color: "#16a34a" },
+            { t: 965, from: "stream3", to: "comp", color: "#16a34a" },
+          ],
+          highlight: { s: 210, e: 290, color: "#16a34a", label: "传完即释放 · 恒定封顶 44 GiB" },
+          resPts: [[0,24],[40,40],[210,40],[210,44],[290,44],[290,40],[425,40],[425,44],[505,44],[505,40],[650,40],[650,44],[730,44],[730,40],[885,40],[965,28],[1025,24]],
+          resNotes: [
+            { t: 540, val: 52, text: "逐块外传 + 即刻回收 → 锯齿封顶 44 GiB（128K 不涨）", color: "#16a34a" },
+          ],
+        },
+      ],
+      tableTitle: "四套 Prefill 调度方案核心机制对照表",
+      tableHeaders: ["对比维度", "① 整段 Prefill", "② 串行拆 2 块", "③ 流水拆 4 块", "④ PD 异步外传"],
+      tableRows: [
+        ["单块计算粒度", "32K 整段一次算完", "16K × 2 串行", "8K × 4 流水并发", "8K × 4 + 块内微步通信"],
+        ["通信与 KV 掩盖", "无掩盖（500ms 全串行）", "无掩盖（块间空泡 500ms）", "前 3 块全掩盖，仅尾块暴露 130ms", "通信全埋入 FFN，仅尾块 KV 80ms"],
+        ["卡内 HBM 峰值", "88 GiB (92%，撞红线)", "64 GiB (67%)", "52 GiB (54%，随上下文缓升)", "≤44 GiB (46%，与上下文长度解耦)"],
+        ["超长上下文扩展性", "64K 必 OOM", "显存线性上涨", "KV 常驻本地，64K+ 受限", "K=2 背压锁死在途槽位，稳跑 128K+"],
+        ["工程落地复杂度", "最低（默认行为）", "低（仅切分输入）", "中（需多流事件编排）", "高（需 PD 路由、异步 KV 引擎与背压）"],
+      ],
+      notesTitle: "拆 Prefill 绘图与排障备忘",
+      auditNotes: [
+        {
+          title: "1. 拆块不是越碎越好",
+          html: "块过小会拉低 GEMM 算子利用率并放大跨块 Attention 重复读 KV 的开销；图中应把<strong>分块计算增量（760ms → 885ms）</strong>如实画在计算流上，才能看清净收益。",
+        },
+        {
+          title: "2. HBM 曲线必须标清「瞬态激活」与「持久 KV」",
+          html: "整段 Prefill 的 OOM 往往不是 KV 太大，而是 Attention 中间矩阵与 FFN 激活叠加的<strong>短时尖峰</strong>；与计算流对齐后一眼就能定位尖峰落在哪一段。",
+        },
+        {
+          title: "3. 异构多流需同步核对网络/总线背压",
+          html: "PD 分离下若 KV 外传带宽跌到低于单块生成速率，外传队列会反向堆积；引入 <strong>K=2 在途背压</strong> 才能保证 P 节点显存水位不失控。",
+        },
+      ],
+    },
+
+    offload: {
+      btnLabel: "样例 2 · 训练激活异步卸载（计算 / D2H / H2D 与分配器记账）",
+      eyebrow: "NPU 训练多流调度分析 · 多层异步激活卸载 · 分配器视角 · 虚构示范数据",
+      title: "训练激活卸载调度全景对比：过早分配 vs 设备流等待 vs 主机背压 vs 字节预算门禁",
+      anchor: "基准口径：前向 161ms · Loss 42ms · 反向 210ms · D2H 340/312ms · H2D 243/323ms",
+      maxT: 1820,
+      tickStep: 200,
+      timeUnit: "ms",
+      overviewSub: "四套调度策略锚定在同一 0→1820 ms 横轴（注：基线因 4 份激活撞车触发长空泡，端到端拖至 ~3125 ms，图中截断标注）。",
+      overviewFoot: "注：下方 HBM 阶梯曲线按 CachingAllocator（缓存分配器）视角记账——设备侧 wait_event 挡不住 CPU 主机线程提前入队扣显存，只有主机侧同步回收或预留足够字节余量才能消除撞车。",
+      detailSub: "上方为计算流 / D2H 卸载流 / H2D 回传流的精确毫秒交接与跨流事件箭头，下方同一时间轴对齐缓存分配器视角的激活驻留份数。",
+      overviewSecondLane: { key: "stream3", label: "H2D 回传流" },
+      lanes: [
+        { key: "comp", label: "计算流 (Compute)" },
+        { key: "stream2", label: "D2H 卸载流" },
+        { key: "stream3", label: "H2D 回传流" },
+      ],
+      legend: [
+        { color: "#3b82f6", label: "前向计算" },
+        { color: "#64748b", label: "Loss" },
+        { color: "#7c3aed", label: "反向计算" },
+        { color: "#0d9488", label: "D2H 卸载流" },
+        { color: "#ea580c", label: "H2D 回传流" },
+        { color: "#dc2626", label: "阻塞 / 空占 / 撞车", dashed: true },
+      ],
+      resource: {
+        title1: "HBM 激活",
+        title2: "分配器记账",
+        maxVal: 4.3,
+        unit: " 份",
+        guides: [
+          { val: 1, label: "1 份", color: "muted" },
+          { val: 2, label: "2 份上限", color: "success" },
+          { val: 3, label: "3 份警戒", color: "warning" },
+          { val: 4, label: "4 份撞车", color: "error" },
+        ],
+      },
+      headerCards: [
+        {
+          title: "① 基线：前向结束即提前分配",
+          color: "var(--error)",
+          html: "L1 前向刚结束（<strong>322 ms</strong>）就在主机侧 <code>resize_()</code> 划走空目标显存，与未拷完的 L0 源、排队中的 L1 源及 L2 常驻形成 <strong>4 份撞车</strong>，触发碎片整理与 1,545 ms 计算流大空泡。",
+        },
+        {
+          title: "② 设备侧流等待（无主机背压）",
+          color: "var(--warning)",
+          html: "虽把 H2D 挪到 L2 反向入口，但两处结构缺陷仍在：① L2 前向末尾插流等待把 <strong>Loss 硬卡 151 ms</strong>；② 缺主机背压且延后释放 L0，深层扩到 60+ 层仍会反复触发全局同步卡顿。",
+        },
+        {
+          title: "③ 主机背压 + 字节预算门禁",
+          color: "var(--success)",
+          html: "<strong>主机侧 K=2 背压</strong>（含常驻计数）在 CPU 入队前锁死前向 ≤2 份且不卡 Loss；进入尾层反向时按真实空闲字节 + 调度账本动态放行，<strong>1,589 ms</strong> 贴死整层物理极限（设 <code>skip=2</code> 还可消除短时第 3 份）。",
+        },
+      ],
+      kpis: [
+        { schemeId: "eager", k: "① 基线：过早提前分配", v: "~3,125 ms", d: "峰值 4 份 (96% 撞车) · 491 ms 提前空占 + 长空泡", col: "var(--error)" },
+        { schemeId: "dev_wait", k: "② 设备侧流等待", v: "1,631 ms", d: "Loss 前卡死 151 ms · L0 回收拖至 813 ms · 无主机背压", col: "var(--warning)" },
+        { schemeId: "host_bp", k: "③ 主机 K=2 背压（严格 ≤2 份）", v: "1,690 ms", d: "全程 ≤2 份 (~55 GiB) · 704 ms 硬拦截丢 101 ms 重叠", col: "var(--primary)" },
+        { schemeId: "budget_gate", k: "④ 主机背压 + 字节预算门禁", v: "1,589 ms", d: "比方案②快 42 ms · 78% 安全余量吃满 101 ms · 60+ 层稳跑", col: "var(--success)" },
+      ],
+      schemes: [
+        {
+          id: "eager",
+          tabLabel: "① 过早分配基线",
+          name: "① 基线：前向结束即提前 resize_()（4 份撞车 → 触发长空泡）",
+          shortRight: "~3,125 ms · 4 份撞车 (96% 触顶)",
+          color: "#dc2626",
+          banner: "撞车现场：322 ms（L1 前向刚完）预取逻辑即刻在主机侧 resize_() 划走一份目标显存（比 L1 H2D 真正起跑 813 ms 早了 491 ms！），与 L0 源、L1 源、L2 常驻 4 份叠加顶穿 96% 水位，在 544 ms 诱发碎片整理与 1,545 ms 计算空泡。",
+          comp: [
+            { s: 0, e: 161, c: "#3b82f6", t: "L0 前" },
+            { s: 161, e: 322, c: "#3b82f6", t: "L1 前" },
+            { s: 322, e: 483, c: "#2563eb", t: "L2 前" },
+            { s: 483, e: 544, c: "#64748b", t: "Loss", fs: 9.5 },
+            { s: 544, e: 1790, kind: "err", t: "计算流空泡 1545ms + EVENT WAIT 阻塞（总耗时 ~3125ms 截断 →）" },
+          ],
+          stream2: [
+            { s: 161, e: 501, c: "#0d9488", l1: "L0 D2H 340ms", l2: "17.8 GB · 52.5 GB/s" },
+            { s: 501, e: 813, c: "#0f766e", l1: "L1 D2H 312ms", l2: "17.0 GB · 54.4 GB/s" },
+          ],
+          stream3: [
+            { s: 322, e: 813, kind: "waste", t: "resize_() 提前空占 491ms（贯穿整个 L2 前向）" },
+            { s: 813, e: 1056, c: "#ea580c", l1: "L1 H2D 243ms", l2: "17.0 GB · 69.7 GB/s" },
+          ],
+          arrows: [
+            { t: 322, from: "comp", to: "stream3", color: "#dc2626" },
+          ],
+          highlight: { s: 322, e: 501, color: "#dc2626", label: "322→501ms 4 份撞车触顶" },
+          resPts: [[0,1],[161,1],[161,2],[322,2],[322,4],[501,4],[501,3],[813,3],[813,2.5],[1790,2.5]],
+          resNotes: [
+            { t: 430, val: 4.14, text: "4 份撞车 96% → 触发碎片整理", color: "#dc2626" },
+            { t: 1200, val: 2.85, text: "长空泡拖至 ~3,125 ms", color: "#dc2626" },
+          ],
+        },
+        {
+          id: "dev_wait",
+          tabLabel: "② 设备侧流等待",
+          name: "② 方案 A：仅设备侧 wait_event（Loss 前卡死 151 ms + 延迟释放）",
+          shortRight: "1,631 ms · Loss 前卡 151ms · 无主机背压",
+          color: "#d97706",
+          banner: "结构瓶颈：① L2 前向末尾（662 ms）插入设备侧 stream.wait_event(E1)，把 Loss 硬卡到 813 ms 后（白等 151 ms）；② 延后 1 层 drop L0 导致分配器把 L0 释放事件排在 L1 D2H 后面，叠加无主机背压，多层扩展时 CPU 持续提前入队易触发频繁全局同步。",
+          comp: [
+            { s: 0, e: 161, c: "#3b82f6", t: "L0 前" },
+            { s: 161, e: 322, c: "#3b82f6", t: "L1 前" },
+            { s: 322, e: 501, kind: "warn", t: "流等E0(不停CPU)" },
+            { s: 501, e: 662, c: "#2563eb", t: "L2 前" },
+            { s: 662, e: 813, kind: "err", t: "卡Loss 151" },
+            { s: 813, e: 855, c: "#64748b", t: "L", fs: 9.5 },
+            { s: 855, e: 1065, c: "#7c3aed", t: "L2 反向" },
+            { s: 1065, e: 1098, kind: "warn", t: "" },
+            { s: 1098, e: 1308, c: "#8b5cf6", t: "L1 反向" },
+            { s: 1308, e: 1421, kind: "warn", t: "113" },
+            { s: 1421, e: 1631, c: "#6d28d9", t: "L0 反向" },
+          ],
+          stream2: [
+            { s: 161, e: 501, c: "#0d9488", l1: "L0 D2H 340ms (E0)", l2: "释放排到 813ms 后" },
+            { s: 501, e: 813, c: "#0f766e", l1: "L1 D2H 312ms (E1)", l2: "末尾卡住 Loss" },
+          ],
+          stream3: [
+            { s: 855, e: 1098, c: "#ea580c", l1: "L1 H2D 243ms", l2: "855→1098 (晚 42ms)" },
+            { s: 1098, e: 1421, c: "#f97316", l1: "L0 H2D 323ms", l2: "1098→1421" },
+          ],
+          arrows: [
+            { t: 501, from: "stream2", to: "comp", color: "#d97706", dashed: true },
+            { t: 813, from: "stream2", to: "comp", color: "#dc2626", dashed: true },
+            { t: 855, from: "comp", to: "stream3", color: "#16a34a" },
+            { t: 1065, from: "comp", to: "stream3", color: "#16a34a" },
+          ],
+          highlight: { s: 662, e: 813, color: "#dc2626", label: "662→813ms Loss 前卡死 151ms" },
+          resPts: [[0,1],[20,3.2],[813,3.2],[813,1.2],[855,1.2],[855,2.2],[1065,2.2],[1065,2],[1308,2],[1308,1],[1631,1]],
+          resNotes: [
+            { t: 500, val: 3.45, text: "无主机背压 + 延迟释放 → 3+ 份占至 813 ms", color: "#dc2626" },
+            { t: 1260, val: 2.52, text: "1,631 ms 结束（慢 42 ms）", color: "#d97706" },
+          ],
+        },
+        {
+          id: "host_bp",
+          tabLabel: "③ 主机背压严控",
+          name: "③ 方案 B：主机侧 K=2 背压 + 严格 ≤2 份门禁（稳但不满重叠）",
+          shortRight: "1,690 ms · 全程 ≤2 份 (~55 GiB)",
+          color: "#2563eb",
+          banner: "严格双份保护：进入 L2 前向时主机侧同步等待 L0 D2H（501 ms 立即释放复用），前向锁死 ≤2 份且不卡 Loss（662→704 ms 并行完成）。但 704 ms 进入 L2 反向时因 L1 D2H 仍差 109 ms，严格门禁拒绝提前发预取，空置了 813→914 ms 的 101 ms 重叠窗。",
+          comp: [
+            { s: 0, e: 161, c: "#3b82f6", t: "L0 前" },
+            { s: 161, e: 322, c: "#3b82f6", t: "L1 前" },
+            { s: 322, e: 501, kind: "bp", t: "wait_d2h(L0)" },
+            { s: 501, e: 662, c: "#2563eb", t: "L2 前" },
+            { s: 662, e: 704, c: "#64748b", t: "L", fs: 9.5 },
+            { s: 704, e: 914, c: "#7c3aed", t: "L2 反向" },
+            { s: 914, e: 1157, kind: "warn", t: "等 L1 H2D 243ms" },
+            { s: 1157, e: 1367, c: "#8b5cf6", t: "L1 反向" },
+            { s: 1367, e: 1480, kind: "warn", t: "113" },
+            { s: 1480, e: 1690, c: "#6d28d9", t: "L0 反向" },
+          ],
+          stream2: [
+            { s: 161, e: 501, c: "#0d9488", l1: "L0 D2H 340ms", l2: "501ms 立即回收" },
+            { s: 501, e: 813, c: "#0f766e", l1: "L1 D2H 312ms", l2: "与 L2前+Loss 并行" },
+          ],
+          stream3: [
+            { s: 704, e: 905, kind: "gate", t: "704ms 未完拦截预取" },
+            { s: 914, e: 1157, c: "#ea580c", l1: "L1 H2D 243ms", l2: "按需触发" },
+            { s: 1157, e: 1480, c: "#f97316", l1: "L0 H2D 323ms", l2: "跨层预取" },
+          ],
+          arrows: [
+            { t: 501, from: "stream2", to: "comp", color: "#2563eb" },
+            { t: 704, from: "comp", to: "stream3", color: "#d97706", dashed: true },
+            { t: 914, from: "comp", to: "stream3", color: "#16a34a" },
+          ],
+          highlight: null,
+          resPts: [[0,1],[161,1],[161,2],[813,2],[813,1],[1157,1],[1157,2],[1367,2],[1367,1],[1690,1]],
+          resNotes: [
+            { t: 460, val: 2.32, text: "主机背压 + 严格门禁 → 全程 ≤2 份 (~55 GiB)", color: "#2563eb" },
+            { t: 1020, val: 1.42, text: "代价：813→914 ms 丢 101 ms 重叠", color: "#d97706" },
+          ],
+        },
+        {
+          id: "budget_gate",
+          tabLabel: "④ 字节预算门禁",
+          name: "④ 方案 C：主机背压 + 字节预算门禁 + 二次检查（兼顾显存与极限速度）",
+          shortRight: "1,589 ms (最快) · 短时 3 份安全余量",
+          color: "#16a34a",
+          banner: "字节预算优化：① 保留主机侧 K=2 背压与 Loss 并行；② 704 ms 进入 L2 反向时核算「真实空闲 + 缓存池可复用 - 在途预留」字节余量，确认装得下 L1 + 安全水线即放行，813 ms 无缝起跑 L1 H2D 吃满 101 ms 重叠；若遇超大层余量不足则自动刹车并在反向中段二次检查。",
+          comp: [
+            { s: 0, e: 161, c: "#3b82f6", t: "L0 前" },
+            { s: 161, e: 322, c: "#3b82f6", t: "L1 前" },
+            { s: 322, e: 501, kind: "bp", t: "wait_d2h(L0)" },
+            { s: 501, e: 662, c: "#2563eb", t: "L2 前" },
+            { s: 662, e: 704, c: "#64748b", t: "L", fs: 9.5 },
+            { s: 704, e: 914, c: "#7c3aed", t: "L2 反向 (盖101)" },
+            { s: 914, e: 1056, kind: "warn", t: "142ms" },
+            { s: 1056, e: 1266, c: "#8b5cf6", t: "L1 反向" },
+            { s: 1266, e: 1379, kind: "warn", t: "113" },
+            { s: 1379, e: 1589, c: "#6d28d9", t: "L0 反向" },
+          ],
+          stream2: [
+            { s: 161, e: 501, c: "#0d9488", l1: "L0 D2H 340ms", l2: "501ms 立即回收" },
+            { s: 501, e: 813, c: "#0f766e", l1: "L1 D2H 312ms", l2: "Loss 期间零阻塞并行" },
+          ],
+          stream3: [
+            { s: 704, e: 813, kind: "gate", t: "等109ms", fs: 10 },
+            { s: 813, e: 1056, c: "#ea580c", l1: "L1 H2D 243ms", l2: "813ms 无缝起跑!" },
+            { s: 1056, e: 1379, c: "#f97316", l1: "L0 H2D 323ms", l2: "受统一字节预算保护" },
+          ],
+          arrows: [
+            { t: 501, from: "stream2", to: "comp", color: "#2563eb" },
+            { t: 704, from: "comp", to: "stream3", color: "#16a34a" },
+            { t: 1056, from: "comp", to: "stream3", color: "#16a34a" },
+          ],
+          highlight: { s: 704, e: 813, color: "#16a34a", label: "短时 109ms 占安全余量换回 101ms" },
+          resPts: [[0,1],[161,1],[161,2],[704,2],[704,3],[813,3],[813,2],[914,2],[914,1],[1056,1],[1056,2],[1266,2],[1266,1],[1589,1]],
+          resNotes: [
+            { t: 380, val: 2.32, text: "前向锁死 ≤2 份 (~55 GiB · 60+ 层稳)", color: "#16a34a" },
+            { t: 1120, val: 3.22, text: "短时安全 3 份换回 101 ms → 1,589 ms", color: "#16a34a" },
+          ],
+        },
+      ],
+      tableTitle: "四套训练激活卸载方案机制对照表",
+      tableHeaders: ["对比维度", "① 过早分配基线", "② 设备侧流等待", "③ 主机背压严控", "④ 字节预算门禁"],
+      tableRows: [
+        ["尾层 H2D 触发时机", "L1 前向结束（空占贯穿 L2+Loss）", "L2 反向入口", "L2 反向入口（一次性 query）", "反向入口预算放行 + 中段二次触发"],
+        ["前向 D2H 背压", "无（深层堆积十几份）", "仅设备侧 wait_event（无主机限速）", "主机侧同步回收（K=2 含常驻）", "主机侧同步回收（同批事件去重）"],
+        ["Loss 是否被卡死", "否（但提前撞爆显存）", "是（L2 末流等待卡 151 ms）", "否（与 L1 D2H 完全并行）", "否（与 L1 D2H 完全并行）"],
+        ["L0 源显存回收", "D2H 完后回收", "延迟 drop，事件排到 L1 D2H 后", "501 ms 同步完成立即可复用", "501 ms 同步完成立即可复用"],
+        ["彻底消除第 3 份", "无法消除（4 份撞车）", "无法消除（3+ 份）", "全程 ≤2 份（损失 101 ms）", "设 skip=2（常驻尾 2 层）可兼顾 ≤2 份与零损失"],
+      ],
+      notesTitle: "训练卸载排障与审校备忘",
+      auditNotes: [
+        {
+          title: "1. 为何设备侧 wait_event 拦不住 OOM",
+          html: "缓存分配器是在 <strong>CPU 入队阶段</strong>扣减显存账本的；仅用设备侧流等待会让 CPU 线程继续提前把后续层的张量挂进分配器，造成账面峰值持续膨胀或触发全局同步排空。",
+        },
+        {
+          title: "2. 消除短时第 3 份的工程选择",
+          html: "在 60+ 层深网中将常驻尾层数由 <code>skip=1</code> 改为 <code>skip=2</code>，利用倒数第二层多出的前向+反向缓冲，可将尾层 D2H 完全消化在反向起跑之前，仅多留 1 层静态常驻即可全程封顶 2 份。",
+        },
+        {
+          title: "3. 深网别忘同步核算 Host 锁页内存",
+          html: "60 层 × 单层 17 GB ≈ <strong>单卡 1 TB Host Pinned RAM</strong>；多卡节点规模化卸载时，主机锁页内存上限与 HBM 同等关键。",
+        },
+      ],
+    },
+  },
+};
+
+let curScenarioKey = REPORT_DATA.defaultScenario;
+let curSchemeId = REPORT_DATA.scenarios[curScenarioKey].schemes[0].id;
+
+function esc(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function guideColor(token) {
+  if (token === "error") return "#dc2626";
+  if (token === "warning") return "#d97706";
+  if (token === "success") return "#16a34a";
+  return "var(--muted)";
+}
+
+function drawBar(x, y, w, h, b, twoLine, unit) {
+  const tip = `${b.t || b.l1 || ""}${b.l2 ? " · " + b.l2 : ""} (${b.s}→${b.e}${unit}, ${b.e - b.s}${unit})`;
+  const titleTag = `<title>${esc(tip)}</title>`;
+  const fs = b.fs || (w < 54 ? 9.5 : 11);
+
+  if (b.kind === "bp") {
+    const label = w >= 24 ? esc(b.t || "") : "";
+    return `<g>${titleTag}<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="4" fill="#2563eb" fill-opacity="0.15" stroke="#2563eb" stroke-width="1.4" stroke-dasharray="4 2"/>` +
+      (label ? `<text x="${x + w / 2}" y="${y + h / 2 + 4}" text-anchor="middle" font-size="${fs}" font-weight="700" fill="#2563eb">${label}</text>` : "") +
+      `</g>`;
+  }
+  if (b.kind === "warn" || b.kind === "gate") {
+    const label = w >= 22 ? esc(b.t || "") : "";
+    return `<g>${titleTag}<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="4" fill="#d97706" fill-opacity="0.16" stroke="#d97706" stroke-width="1.35" stroke-dasharray="4 2"/>` +
+      (label ? `<text x="${x + w / 2}" y="${y + h / 2 + 4}" text-anchor="middle" font-size="${fs}" font-weight="700" fill="#d97706">${label}</text>` : "") +
+      `</g>`;
+  }
+  if (b.kind === "err" || b.kind === "waste") {
+    const label = w >= 24 ? esc(b.t || "") : "";
+    return `<g>${titleTag}<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="4" fill="#dc2626" fill-opacity="0.2" stroke="#dc2626" stroke-width="1.4" stroke-dasharray="4 2"/>` +
+      (label ? `<text x="${x + w / 2}" y="${y + h / 2 + 4}" text-anchor="middle" font-size="${fs}" font-weight="700" fill="#dc2626">${label}</text>` : "") +
+      `</g>`;
+  }
+
+  if (twoLine && b.l1 && w >= 68) {
+    return `<g>${titleTag}<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="4" fill="${b.c}"/>` +
+      `<text x="${x + w / 2}" y="${y + 14}" text-anchor="middle" font-size="11" font-weight="700" fill="#ffffff">${esc(b.l1)}</text>` +
+      `<text x="${x + w / 2}" y="${y + 28}" text-anchor="middle" font-size="9.8" fill="rgba(255,255,255,0.92)">${esc(b.l2 || "")}</text></g>`;
+  }
+  const text = w >= 20 ? esc(b.t || b.l1 || "") : "";
+  return `<g>${titleTag}<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="4" fill="${b.c}"/>` +
+    (text ? `<text x="${x + w / 2}" y="${y + h / 2 + 4}" text-anchor="middle" font-size="${fs}" font-weight="600" fill="#ffffff">${text}</text>` : "") +
+    `</g>`;
+}
+
+function renderOverview(scn) {
+  const svg = document.getElementById("svg-overview");
+  const W = 980, H = 404, SX = 108, PW = 852;
+  const tx = t => SX + (t / scn.maxT) * PW;
+  const tw = dt => Math.max((dt / scn.maxT) * PW - 1.5, 2.5);
+
+  let s = "";
+  for (let t = 0; t <= scn.maxT; t += scn.tickStep) {
+    const x = tx(t);
+    s += `<line x1="${x}" y1="22" x2="${x}" y2="${H - 6}" stroke="var(--grid)" stroke-opacity="0.7" stroke-width="1" stroke-dasharray="3 3"/>`;
+    s += `<text x="${x}" y="14" text-anchor="middle" font-size="11" fill="var(--muted)">${t}${scn.timeUnit}</text>`;
+  }
+
+  const secondKey = scn.overviewSecondLane.key;
+  const secondLabel = scn.overviewSecondLane.label;
+
+  scn.schemes.forEach((sc, idx) => {
+    const y = 26 + idx * 93;
+    const selected = sc.id === curSchemeId;
+    s += `<g class="overview-row" onclick="setScheme('${esc(sc.id)}')">`;
+    s += `<rect class="row-bg" x="2" y="${y}" width="${W - 4}" height="85" rx="8" fill="${sc.color}" fill-opacity="${selected ? 0.09 : 0.03}" stroke="${sc.color}" stroke-opacity="${selected ? 0.92 : 0.36}" stroke-width="${selected ? 2 : 1.1}"/>`;
+    s += `<text x="12" y="${y + 18}" font-size="12" font-weight="700" fill="${sc.color}">${esc(sc.name)}</text>`;
+    s += `<text x="${W - 12}" y="${y + 18}" text-anchor="end" font-size="11" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-weight="700" fill="${sc.color}">${esc(sc.shortRight)}</text>`;
+    s += `<text x="12" y="${y + 43}" font-size="11" font-weight="600" fill="var(--muted)">计算流</text>`;
+    s += `<text x="12" y="${y + 71}" font-size="11" font-weight="600" fill="var(--muted)">${esc(secondLabel)}</text>`;
+
+    (sc.comp || []).forEach(b => {
+      s += drawBar(tx(b.s), y + 27, tw(b.e - b.s), 22, b, false, scn.timeUnit);
+    });
+    (sc[secondKey] || []).forEach(b => {
+      s += drawBar(tx(b.s), y + 55, tw(b.e - b.s), 22, { ...b, t: b.t || b.l1 }, false, scn.timeUnit);
+    });
+    s += `</g>`;
+  });
+
+  svg.innerHTML = s;
+}
+
+function renderDetail(scn) {
+  const sc = scn.schemes.find(item => item.id === curSchemeId) || scn.schemes[0];
+  const banner = document.getElementById("detail-banner");
+  banner.textContent = sc.banner;
+  banner.style.borderColor = sc.color;
+  banner.style.background = `${sc.color}14`;
+
+  const svg = document.getElementById("svg-detail");
+  const W = 980, H = 384, SX = 122, PW = 838;
+  const tx = t => SX + (t / scn.maxT) * PW;
+  const tw = dt => Math.max((dt / scn.maxT) * PW - 1.5, 2.5);
+
+  const lanePos = {
+    comp: { y: 34, h: 28 },
+    stream2: { y: 74, h: 36 },
+    stream3: { y: 122, h: 36 },
+  };
+  const resTop = 198, resBot = 352;
+  const ry = v => resBot - (v / scn.resource.maxVal) * (resBot - resTop);
+
+  let s = `<defs>
+    <marker id="ar-r" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 1 L 10 5 L 0 9 z" fill="#dc2626"/></marker>
+    <marker id="ar-o" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 1 L 10 5 L 0 9 z" fill="#d97706"/></marker>
+    <marker id="ar-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 1 L 10 5 L 0 9 z" fill="#2563eb"/></marker>
+    <marker id="ar-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 0 1 L 10 5 L 0 9 z" fill="#16a34a"/></marker>
+  </defs>`;
+
+  for (let t = 0; t <= scn.maxT; t += scn.tickStep) {
+    const x = tx(t);
+    s += `<line x1="${x}" y1="24" x2="${x}" y2="${resBot}" stroke="var(--grid)" stroke-opacity="0.65" stroke-width="1" stroke-dasharray="3 3"/>`;
+    s += `<text x="${x}" y="14" text-anchor="middle" font-size="11" fill="var(--muted)">${t}${scn.timeUnit}</text>`;
+    s += `<text x="${x}" y="${H - 8}" text-anchor="middle" font-size="11" fill="var(--muted)">${t}${scn.timeUnit}</text>`;
+  }
+
+  if (sc.highlight) {
+    const x1 = tx(sc.highlight.s);
+    const w = tw(sc.highlight.e - sc.highlight.s) + 1.5;
+    s += `<rect x="${x1}" y="24" width="${w}" height="${resBot - 24}" fill="${sc.highlight.color}" fill-opacity="0.10"/>`;
+    if (sc.highlight.label) {
+      const cx = Math.min(Math.max(x1 + w / 2, SX + 95), W - 115);
+      s += `<text x="${cx}" y="27" text-anchor="middle" font-size="10.5" font-weight="700" fill="${sc.highlight.color}">${esc(sc.highlight.label)}</text>`;
+    }
+  }
+
+  scn.lanes.forEach(lane => {
+    const pos = lanePos[lane.key];
+    s += `<text x="${SX - 10}" y="${pos.y + pos.h / 2 + 4}" text-anchor="end" font-size="11.5" font-weight="600" fill="var(--text)">${esc(lane.label)}</text>`;
+    s += `<rect x="${SX}" y="${pos.y}" width="${PW}" height="${pos.h}" rx="4" fill="var(--soft)" fill-opacity="0.7" stroke="var(--grid)" stroke-width="1"/>`;
+  });
+
+  (sc.comp || []).forEach(b => {
+    s += drawBar(tx(b.s), lanePos.comp.y, tw(b.e - b.s), lanePos.comp.h, b, false, scn.timeUnit);
+  });
+  (sc.stream2 || []).forEach(b => {
+    s += drawBar(tx(b.s), lanePos.stream2.y, tw(b.e - b.s), lanePos.stream2.h, b, !b.kind, scn.timeUnit);
+  });
+  (sc.stream3 || []).forEach(b => {
+    s += drawBar(tx(b.s), lanePos.stream3.y, tw(b.e - b.s), lanePos.stream3.h, b, !b.kind, scn.timeUnit);
+  });
+
+  const mkOf = c => c === "#dc2626" ? "ar-r" : (c === "#d97706" ? "ar-o" : (c === "#2563eb" ? "ar-b" : "ar-g"));
+  (sc.arrows || []).forEach(a => {
+    const x = tx(a.t);
+    const pFrom = lanePos[a.from];
+    const pTo = lanePos[a.to];
+    const down = pTo.y > pFrom.y;
+    const y1 = down ? (pFrom.y + pFrom.h) : pFrom.y;
+    const y2 = down ? (pTo.y - 2) : (pTo.y + pTo.h + 2);
+    const dash = a.dashed ? 'stroke-dasharray="4 2"' : "";
+    s += `<line x1="${x}" y1="${y1}" x2="${x}" y2="${y2}" stroke="${a.color}" stroke-width="2" ${dash} marker-end="url(#${mkOf(a.color)})"/>`;
+    s += `<circle cx="${x}" cy="${y1}" r="3.6" fill="${a.color}"/>`;
+  });
+
+  // Divider & Synchronized Resource Occupancy Step Curve
+  s += `<line x1="${SX}" y1="176" x2="${W - 20}" y2="176" stroke="var(--border)" stroke-width="1.2"/>`;
+  s += `<text x="${SX - 10}" y="220" text-anchor="end" font-size="12" font-weight="700" fill="var(--text)">${esc(scn.resource.title1)}</text>`;
+  s += `<text x="${SX - 10}" y="236" text-anchor="end" font-size="10.5" fill="var(--muted)">${esc(scn.resource.title2)}</text>`;
+
+  scn.resource.guides.forEach(g => {
+    const y = ry(g.val);
+    const col = guideColor(g.color);
+    const strong = g.color !== "muted";
+    s += `<line x1="${SX}" y1="${y}" x2="${W - 20}" y2="${y}" stroke="${col}" stroke-opacity="${strong ? 0.52 : 0.35}" stroke-width="1" stroke-dasharray="3 3"/>`;
+    s += `<text x="${SX - 8}" y="${y + 4}" text-anchor="end" font-size="10.5" font-weight="${strong ? 700 : 500}" fill="${col}">${esc(g.label)}</text>`;
+  });
+  s += `<line x1="${SX}" y1="${resBot}" x2="${W - 20}" y2="${resBot}" stroke="var(--border)" stroke-width="1.2"/>`;
+
+  const pts = sc.resPts || [];
+  if (pts.length > 1) {
+    const pathD = pts.map((p, i) => `${i === 0 ? "M" : "L"} ${tx(p[0])} ${ry(p[1])}`).join(" ");
+    s += `<path d="${pathD} L ${tx(pts[pts.length - 1][0])} ${resBot} L ${tx(pts[0][0])} ${resBot} Z" fill="${sc.color}" fill-opacity="0.14"/>`;
+    s += `<path d="${pathD}" fill="none" stroke="${sc.color}" stroke-width="2.6"/>`;
+  }
+
+  (sc.resNotes || []).forEach(n => {
+    const nx = Math.min(Math.max(tx(n.t), SX + 85), W - 125);
+    s += `<text x="${nx}" y="${ry(n.val)}" text-anchor="middle" font-size="11.2" font-weight="700" fill="${n.color}">${esc(n.text)}</text>`;
+  });
+
+  svg.innerHTML = s;
+}
+
+function renderAll() {
+  const scn = REPORT_DATA.scenarios[curScenarioKey];
+  document.getElementById("example-notice").hidden = !REPORT_DATA.isExample;
+  document.getElementById("hdr-eyebrow").textContent = scn.eyebrow;
+  document.getElementById("hdr-title").textContent = scn.title;
+  document.getElementById("scenario-anchor").textContent = scn.anchor;
+  document.getElementById("overview-sub").textContent = scn.overviewSub;
+  document.getElementById("overview-foot").textContent = scn.overviewFoot;
+  document.getElementById("detail-sub").textContent = scn.detailSub;
+
+  document.getElementById("exec-cards").innerHTML = scn.headerCards.map(c => `
+    <div class="exec-box">
+      <div class="title" style="color:${c.color}">${esc(c.title)}</div>
+      <p>${c.html}</p>
+    </div>
+  `).join("");
+
+  document.getElementById("scenario-btns").innerHTML = Object.entries(REPORT_DATA.scenarios).map(([key, item]) => `
+    <button type="button" class="btn ${key === curScenarioKey ? "active" : ""}" onclick="setScenario('${esc(key)}')">${esc(item.btnLabel)}</button>
+  `).join("");
+
+  document.getElementById("kpi-strip").innerHTML = scn.kpis.map(k => `
+    <div class="kpi ${k.schemeId === curSchemeId ? "selected" : ""}" onclick="setScheme('${esc(k.schemeId)}')">
+      <div class="k">${esc(k.k)}</div>
+      <div class="v mono" style="color:${k.col}">${esc(k.v)}</div>
+      <div class="d">${esc(k.d)}</div>
+    </div>
+  `).join("");
+
+  document.getElementById("legend-strip").innerHTML = scn.legend.map(l => `
+    <span class="legend-item">
+      <span class="swatch ${l.dashed ? "dashed" : ""}" style="${l.dashed ? `border-color:${l.color}` : `background:${l.color}`}"></span>
+      ${esc(l.label)}
+    </span>
+  `).join("");
+
+  document.getElementById("detail-btns").innerHTML = scn.schemes.map(sc => `
+    <button type="button" class="btn btn-sm ${sc.id === curSchemeId ? "active" : ""}" onclick="setScheme('${esc(sc.id)}')">${esc(sc.tabLabel)}</button>
+  `).join("");
+
+  document.getElementById("table-title").textContent = scn.tableTitle;
+  const thead = `<thead><tr>${scn.tableHeaders.map((h, i) => {
+    const col = i === 0 ? "" : `style="color:${scn.schemes[i - 1]?.color || "inherit"}"`;
+    return `<th ${col}>${esc(h)}</th>`;
+  }).join("")}</tr></thead>`;
+  const tbody = `<tbody>${scn.tableRows.map(row => `<tr>${row.map((cell, i) => `<td${i === 0 ? ' style="font-weight:700"' : ""}>${esc(cell)}</td>`).join("")}</tr>`).join("")}</tbody>`;
+  document.getElementById("compare-table").innerHTML = thead + tbody;
+
+  document.getElementById("notes-title").textContent = scn.notesTitle;
+  document.getElementById("audit-notes").innerHTML = scn.auditNotes.map(n => `
+    <div class="note-item">
+      <div class="nt">${esc(n.title)}</div>
+      <div>${n.html}</div>
+    </div>
+  `).join("");
+
+  renderOverview(scn);
+  renderDetail(scn);
+}
+
+function setScenario(key) {
+  curScenarioKey = key;
+  curSchemeId = REPORT_DATA.scenarios[key].schemes[0].id;
+  renderAll();
+}
+
+function setScheme(id) {
+  curSchemeId = id;
+  renderAll();
+}
+
+function toggleTheme() {
+  const root = document.documentElement;
+  const isDark = root.getAttribute("data-theme") === "dark";
+  if (isDark) {
+    root.removeAttribute("data-theme");
+    document.getElementById("theme-toggle").textContent = "切换深色";
+  } else {
+    root.setAttribute("data-theme", "dark");
+    document.getElementById("theme-toggle").textContent = "切换浅色";
+  }
+}
+
+document.addEventListener("keydown", e => {
+  if (e.target && ["INPUT", "TEXTAREA", "SELECT"].includes(e.target.tagName)) return;
+  const idx = Number(e.key) - 1;
+  const schemes = REPORT_DATA.scenarios[curScenarioKey].schemes;
+  if (idx >= 0 && idx < schemes.length) {
+    setScheme(schemes[idx].id);
+  }
+});
+
+renderAll();
+</script>
+</body>
+</html>
