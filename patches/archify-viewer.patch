@@ -1,0 +1,534 @@
+diff --git a/viewer/css/07-focus.css b/viewer/css/07-focus.css
+index db9c5aa..f380710 100644
+--- a/viewer/css/07-focus.css
++++ b/viewer/css/07-focus.css
+@@ -236,12 +236,12 @@ html[data-preset="editorial"] .focus-chip { border-radius: 0.65rem; }
+ .relationship-lens-actions #btn-focus-copy:focus-visible,
+ .relationship-lens-actions #btn-focus-clear:hover,
+ .relationship-lens-actions #btn-focus-clear:focus-visible,
+-.relationship-lens-actions #btn-focus-explain:hover,
+-.relationship-lens-actions #btn-focus-explain:focus-visible {
++.relationship-lens-actions :is(#btn-focus-explain, #btn-focus-locate):hover,
++.relationship-lens-actions :is(#btn-focus-explain, #btn-focus-locate):focus-visible {
+   background: color-mix(in srgb, var(--text) 7%, transparent);
+   color: var(--text);
+ }
+-.relationship-lens-actions #btn-focus-explain[hidden] { display: none; }
++.relationship-lens-actions :is(#btn-focus-explain, #btn-focus-locate)[hidden] { display: none; }
+ .relationship-lens-actions #btn-focus-copy::before {
+   content: "";
+   display: block;
+@@ -278,7 +278,7 @@ html[data-preset="editorial"] .focus-chip { border-radius: 0.65rem; }
+   -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round'%3E%3Cpath d='M4.5 4.5l7 7M11.5 4.5l-7 7'/%3E%3C/svg%3E");
+   mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.7' stroke-linecap='round'%3E%3Cpath d='M4.5 4.5l7 7M11.5 4.5l-7 7'/%3E%3C/svg%3E");
+ }
+-.relationship-lens-actions #btn-focus-explain {
++.relationship-lens-actions :is(#btn-focus-explain, #btn-focus-locate) {
+   height: 26px;
+   padding: 0 0.45rem;
+   border-radius: 0.42rem;
+@@ -866,3 +866,60 @@ html[data-preset="blueprint"] .semantic-passport-reach-actions button { border-r
+   max-height: 30vh;
+   overflow: auto;
+ }
++
++.focus-chip[data-has-process]:not([data-explaining]) {
++  max-height: min(70vh, calc(100% - 1rem));
++  overflow-y: auto;
++  overscroll-behavior: contain;
++  scrollbar-width: thin;
++}
++@media (min-width: 721px) {
++  .focus-chip[data-has-process] { width: min(30rem, 40%); }
++  .focus-chip[data-inspector-right]:not([data-manual-placement]) {
++    left: auto;
++    right: 1rem;
++  }
++}
++@media (max-width: 720px) and (min-height: 481px) {
++  .focus-chip[data-has-process]:not([data-explaining]) {
++    max-height: min(70vh, calc(100% - 5rem));
++  }
++}
++@media (max-width: 720px) and (max-height: 480px) {
++  .focus-chip[data-has-process]:not([data-explaining]) {
++    max-height: calc(100vh - var(--passport-viewport-top, 8px) - 8px);
++  }
++}
++.semantic-passport-process {
++  margin: 0.6rem 0;
++  color: var(--text);
++  font-size: 0.8rem;
++  line-height: 1.55;
++  overflow-wrap: anywhere;
++}
++.semantic-passport-process dt {
++  margin-top: 0.5rem;
++  color: var(--focus-accent);
++  font-weight: 650;
++}
++.semantic-passport-process dd,
++.semantic-passport-process dl { margin: 0; }
++.semantic-passport-process ul,
++.semantic-passport-process ol { margin: 0; padding-inline-start: 1.5rem; }
++.semantic-passport-process li + li { margin-top: 0.16rem; }
++.semantic-passport-process dd > code { white-space: pre-wrap; }
++.semantic-passport-process dl {
++  padding-inline-start: 0.65rem;
++  border-inline-start: 2px solid var(--toolbar-border);
++}
++.semantic-passport-process dl dt { color: var(--text-muted); font-size: 0.72rem; }
++/* Markov drawing shows the start of the authored explanation in the card. */
++.semantic-passport-preview:not([hidden]) {
++  display: -webkit-box;
++  -webkit-box-orient: vertical;
++  -webkit-line-clamp: 4;
++  margin-top: 0.4rem;
++  line-height: 1.5;
++  overflow: hidden;
++  overflow-wrap: anywhere;
++}
+diff --git a/viewer/focus.js b/viewer/focus.js
+index e23e0e7..c8b8cef 100644
+--- a/viewer/focus.js
++++ b/viewer/focus.js
+@@ -29,6 +29,17 @@
+       var downstreamCount = document.getElementById('focus-reach-downstream-count');
+       var relationshipList = document.getElementById('relationship-lens-list');
+       var copyBtn = document.getElementById('btn-focus-copy');
++      var locateBtn = document.getElementById('btn-focus-locate');
++      var explanationPreview = document.getElementById('focus-explanation-preview');
++      var processSection = document.getElementById('focus-process');
++      var processByNode = (function () {
++        var element = document.getElementById('archify-process-data');
++        if (!element) return null;
++        try {
++          var records = JSON.parse(element.textContent);
++          return records && typeof records === 'object' && !Array.isArray(records) ? records : null;
++        } catch (_) { return null; }
++      })();
+       var explainBtn = document.getElementById('btn-focus-explain');
+       var explanationFace = document.getElementById('focus-explanation');
+       var explanationTitle = document.getElementById('focus-explanation-title');
+@@ -352,6 +363,51 @@
+         element.textContent = normalized;
+         element.hidden = !normalized;
+       }
++      function addProcessField(list, key, content) {
++        var term = document.createElement('dt');
++        term.textContent = viewerText('viewer.passport.process.' + key);
++        var value = document.createElement('dd');
++        value.appendChild(content);
++        list.appendChild(term);
++        list.appendChild(value);
++      }
++      function hasProcessText(value) {
++        return typeof value === 'string' && value.trim().length > 0;
++      }
++      function renderProcess(id) {
++        processSection.replaceChildren();
++        var record = processByNode && id && Object.prototype.hasOwnProperty.call(processByNode, id) && processByNode[id];
++        if (record && typeof record === 'object' && !Array.isArray(record)) {
++          if (hasProcessText(record.signature)) {
++            var signature = document.createElement('code');
++            signature.textContent = record.signature;
++            addProcessField(processSection, 'signature', signature);
++          }
++          ['inputs', 'steps', 'branches', 'outputs'].forEach(function (key) {
++            if (!Array.isArray(record[key])) return;
++            var list = document.createElement(key === 'steps' ? 'ol' : 'ul');
++            record[key].filter(hasProcessText).forEach(function (item) {
++              var entry = document.createElement('li');
++              entry.textContent = item;
++              list.appendChild(entry);
++            });
++            if (list.childElementCount) addProcessField(processSection, key, list);
++          });
++          if (record.observation && typeof record.observation === 'object' && !Array.isArray(record.observation)) {
++            var observation = document.createElement('dl');
++            ['run', 'result', 'source'].forEach(function (key) {
++              var value = record.observation[key];
++              if (hasProcessText(value)) addProcessField(observation, key, document.createTextNode(value));
++            });
++            if (observation.childElementCount) addProcessField(processSection, 'observation', observation);
++          }
++        }
++        processSection.hidden = !processSection.childElementCount;
++        chip.toggleAttribute('data-has-process', !processSection.hidden);
++        if (processSection.hidden) chip.removeAttribute('tabindex');
++        else chip.tabIndex = 0;
++        chip.scrollTop = 0;
++      }
+       function renderSourceEvidence(sources) {
+         evidenceLinks.textContent = '';
+         repositoryLink.removeAttribute('href');
+@@ -656,8 +712,12 @@
+       function renderPassport(id, node) {
+         closeExplanation({ restoreFocus: false });
+         clearPayload();
++        renderProcess(id);
++        var explanation = explanationFor(id);
++        setPassportValue(explanationPreview, explanation);
++        locateBtn.hidden = false;
++        if (explainBtn) explainBtn.hidden = !explanation;
+         chip.setAttribute('data-focus-tone', resolveNodeTone(node));
+-        if (explainBtn) explainBtn.hidden = !explanationFor(id);
+         showClaim(node);
+         setPassportValue(kind, viewerKindLabel(node.getAttribute('data-node-kind') || 'node'));
+         setPassportValue(context, node.getAttribute('data-node-context'));
+@@ -680,10 +740,10 @@
+         if (!href || href.length > 512) return false;
+         return /^[A-Za-z0-9][A-Za-z0-9._-]*\.html(?:\?[A-Za-z0-9._~/=&%+!?$-]*)?(?:#[A-Za-z0-9._~/=&%+!?$-]*)?$/.test(href);
+       }
+-      function currentPageHref() {
++      function currentPageHref(originId) {
+         var parts = (location.pathname || '').split('/');
+         var filename = parts[parts.length - 1] || '';
+-        return withReaderContext(filename);
++        return withReaderContext(filename + (originId ? '#focus=' + encodeURIComponent(originId) : ''));
+       }
+       /**
+        * 跳子图时带上 ?from=当前页，子图无 meta.parentHref 时仍可返回。
+@@ -703,10 +763,10 @@
+         var query = params.toString();
+         return filename + (query ? '?' + query : '') + hash;
+       }
+-      function hrefWithFrom(targetHref) {
++      function hrefWithFrom(targetHref, originId, viewport) {
+         var next = withReaderContext(targetHref);
+         if (!next) return null;
+-        var from = currentPageHref();
++        var from = currentPageHref(originId);
+         if (!from || !isSafeRelativeHtmlHref(from)) return next;
+         var hashIndex = next.indexOf('#');
+         var hash = hashIndex >= 0 ? next.slice(hashIndex) : '';
+@@ -715,6 +775,7 @@
+         var filename = queryIndex >= 0 ? target.slice(0, queryIndex) : target;
+         var params = new URLSearchParams(queryIndex >= 0 ? target.slice(queryIndex + 1) : '');
+         params.set('from', from);
++        if (viewport) params.set('archifyOriginView', viewport);
+         return filename + '?' + params.toString() + hash;
+       }
+       function resolveParentHref() {
+@@ -726,16 +787,30 @@
+         if (authored && isSafeRelativeHtmlHref(authored)) return authored.trim();
+         return null;
+       }
+-      function navigateToRelativeHtml(href) {
+-        var next = hrefWithFrom(href);
++      function navigateToRelativeHtml(href, originId) {
++        var viewport = Archify.view.captureViewport();
++        var next = hrefWithFrom(href, originId, viewport);
+         if (!next) return false;
++        // The native Back entry survives a cold reload, including file://.
++        try {
++          history.replaceState(Object.assign({}, history.state, {
++            archifyReturn: { nodeId: originId, viewport: viewport }
++          }), '');
++        } catch (_) {}
+         location.assign(next);
+         return true;
+       }
+       function navigateToParent() {
+         var parent = resolveParentHref();
+         if (!parent) return false;
+-        location.assign(withReaderContext(parent));
++        var target = withReaderContext(parent);
++        var params = new URLSearchParams(location.search);
++        var viewport = params.get('archifyOriginView');
++        if (params.get('from') === parent && Archify.view.validViewport(viewport)) {
++          // A fragment can be removed with replaceState on local files too.
++          target += (target.includes('#') ? '&' : '#') + 'archifyView=' + encodeURIComponent(viewport);
++        }
++        location.assign(target);
+         return true;
+       }
+       function syncParentBackControls() {
+@@ -750,12 +825,25 @@
+        * 渲染时 <a href> 是裸文件名；打开页后再补 ?from=，子图无 parentHref 也能回。
+        * 只改 data-archify-drilldown，不动 Passport / 证据链接。
+        */
++      function bindDrilldownHref(anchor, href, nodeId) {
++        function update(event) {
++          var viewport = event && Archify.view && Archify.view.captureViewport();
++          var next = hrefWithFrom(href, nodeId, viewport);
++          if (next) anchor.setAttribute('href', next);
++        }
++        update();
++        // Native link actions (middle-click, context menu, keyboard modifiers)
++        // can open a separate tab that has no access to the parent's history.
++        ['auxclick', 'contextmenu', 'click'].forEach(function (type) {
++          anchor.addEventListener(type, update);
++        });
++      }
+       function rewriteDrilldownAnchors() {
+         Array.prototype.forEach.call(svg.querySelectorAll('a[data-archify-drilldown]'), function (anchor) {
+           var authored = anchor.getAttribute('href');
+           anchor.setAttribute('data-archify-authored-href', authored);
+-          var next = hrefWithFrom(authored);
+-          if (next) anchor.setAttribute('href', next);
++          var node = anchor.querySelector('[data-node-id]');
++          bindDrilldownHref(anchor, authored, node && node.getAttribute('data-node-id'));
+         });
+       }
+       function parseNodeDrilldowns(node) {
+@@ -785,7 +873,7 @@
+       function openPrimaryDrilldown(node) {
+         var targets = parseNodeDrilldowns(node);
+         if (!targets.length) return false;
+-        return navigateToRelativeHtml(targets[0].href);
++        return navigateToRelativeHtml(targets[0].href, node.getAttribute('data-node-id'));
+       }
+
+       function renderDrilldowns(node) {
+@@ -799,7 +887,11 @@
+         targets.forEach(function (target, index) {
+           var link = document.createElement('a');
+           link.className = 'semantic-passport-drilldown';
+-          link.href = hrefWithFrom(target.href) || target.href;
++          bindDrilldownHref(link, target.href, node.getAttribute('data-node-id'));
++          link.addEventListener('click', function (event) {
++            if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
++            if (navigateToRelativeHtml(target.href, node.getAttribute('data-node-id'))) event.preventDefault();
++          });
+           link.setAttribute('data-drilldown-index', String(index));
+           link.setAttribute('aria-label', viewerText('viewer.passport.drilldowns.open', { label: target.label }));
+           var title = document.createElement('span');
+@@ -1608,7 +1700,7 @@
+         if (compactPassportViewport()) compactPassportHeight();
+         else {
+           chip.style.removeProperty('--passport-viewport-top');
+-          chip.scrollTop = 0;
++          if (processSection.hidden) chip.scrollTop = 0;
+         }
+         var node = svg.querySelector('[data-node-id="' + activeIds[0] + '"]');
+         if (!node) return;
+@@ -1629,6 +1721,9 @@
+           applyManualLensPosition(manualLensPosition);
+           return;
+         }
++        // Leave the selected node visible without moving the diagram.
++        chip.toggleAttribute('data-inspector-right', !mobile &&
++          nodeRect.left + nodeRect.width / 2 < containerRect.left + containerRect.width / 2);
+         var nodeCenter = nodeRect.top - containerRect.top + nodeRect.height / 2;
+         var previewingOnMobile = mobile && chip.getAttribute('data-relationship-previewing') === 'true';
+         var compactOnMobile = mobile && chip.getAttribute('data-relations-expanded') !== 'true';
+@@ -1726,6 +1821,9 @@
+         edges().forEach(function (edge) { edge.removeAttribute('data-focus-match'); });
+         closeExplanation({ restoreFocus: false });
+         if (explainBtn) explainBtn.hidden = true;
++        locateBtn.hidden = true;
++        setPassportValue(explanationPreview, null);
++        renderProcess(null);
+         chip.removeAttribute('data-focus-tone');
+         chip.hidden = true;
+         label.textContent = '';
+@@ -1794,7 +1892,7 @@
+           normalized.forEach(function (id) { Archify.treeBranches.reveal(id); });
+         }
+         if (normalized.length === activeIds.length && normalized.every(function (id, index) { return activeIds[index] === id; }) && options.toggle !== false) {
+-          clear();
++          clear({ preserveView: true });
+           return true;
+         }
+
+@@ -1880,20 +1978,11 @@
+             event.preventDefault();
+             return;
+           }
+-          // Alt+单击：即使节点包了原生 <a> 也不跳，只 focus（审稿：探路仍要能选中）
+-          if (event.altKey) {
+-            event.preventDefault();
+-          } else if (event.target.closest('a[data-archify-drilldown]')) {
+-            // 单目标：交给浏览器跟 <a>，不再 set(id) 以免抢导航
+-            return;
+-          }
+-          var id = node.getAttribute('data-node-id');
+-          set(id);
+-          if (activeIds.indexOf(id) !== -1 && Archify.view && typeof Archify.view.reveal === 'function') {
+-            Archify.view.reveal([id], { includeNeighbors: true, reason: 'focus' });
+-          }
++          // Markov drawing keeps ordinary node selection in the existing view.
++          if (event.target.closest('a[data-archify-drilldown]')) event.preventDefault();
++          set(node.getAttribute('data-node-id'));
+         }
+-        else if (activeIds.length) clear();
++        else if (activeIds.length) clear({ preserveView: true });
+       });
+       // 双击同样默认打开排在最上面的子图（与 Ctrl+单击一致）
+       svg.addEventListener('dblclick', function (event) {
+@@ -1909,11 +1998,7 @@
+         var node = event.target.closest('[data-node-id]');
+         if (!node || (event.key !== 'Enter' && event.key !== ' ')) return;
+         event.preventDefault();
+-        var id = node.getAttribute('data-node-id');
+-        set(id);
+-        if (activeIds.indexOf(id) !== -1 && Archify.view && typeof Archify.view.reveal === 'function') {
+-          Archify.view.reveal([id], { includeNeighbors: true, reason: 'focus' });
+-        }
++        set(node.getAttribute('data-node-id'));
+       });
+       moveBtn.addEventListener('pointerdown', beginLensDrag);
+       moveBtn.addEventListener('pointermove', moveLensDrag);
+@@ -1926,7 +2011,12 @@
+         resetLensPlacement();
+       });
+       moveBtn.addEventListener('keydown', moveLensWithKeyboard);
+-      clearBtn.addEventListener('click', function () { clear({ restoreFocus: true }); });
++      clearBtn.addEventListener('click', function () { clear({ restoreFocus: true, preserveView: true }); });
++      locateBtn.addEventListener('click', function () {
++        if (activeIds.length === 1 && Archify.view && typeof Archify.view.reveal === 'function') {
++          Archify.view.reveal(activeIds, { includeNeighbors: true, reason: 'focus' });
++        }
++      });
+       copyBtn.addEventListener('click', copyFocusLink);
+       if (explainBtn) explainBtn.addEventListener('click', function (event) { event.stopPropagation(); toggleExplanation(); });
+       if (explanationBack) {
+@@ -2021,7 +2111,7 @@
+         // operates on it; neither is an outside selection. Genuine outside
+         // activation still clears it.
+         if (target.closest('[data-node-id], [data-relationship-hit-key], .overview-map, .diagram-nav, #btn-export, #export-menu')) return;
+-        clear();
++        clear({ preserveView: true });
+       }, true);
+       window.addEventListener('scroll', requestLensPlacement, { passive: true });
+       window.addEventListener('resize', requestLensPlacement);
+diff --git a/viewer/template.source.html b/viewer/template.source.html
+index af8892b..b0daa9f 100644
+--- a/viewer/template.source.html
++++ b/viewer/template.source.html
+@@ -210,6 +210,7 @@
+     </div>
+
+     <!-- ARCHIFY:EXPLANATIONS_DATA -->
++    <!-- ARCHIFY:PROCESS_DATA -->
+     <!-- ARCHIFY:PAYLOADS_DATA -->
+     <!-- ARCHIFY:SOURCE_EVIDENCE_DATA -->
+     <!-- ARCHIFY:I18N_DATA -->
+@@ -423,6 +424,7 @@
+               <code id="focus-id" data-passport="id" hidden></code>
+             </div>
+             <div class="relationship-lens-actions">
++              <button id="btn-focus-locate" type="button" hidden>{{i18n:viewer.passport.locate}}</button>
+               <button id="btn-focus-explain" type="button" hidden aria-label="{{i18n:viewer.passport.explain.show}}">{{i18n:viewer.passport.explain}}</button>
+               <button id="btn-focus-copy" type="button" aria-label="{{i18n:viewer.passport.copy.focus}}" title="{{i18n:viewer.passport.copy}}">{{i18n:viewer.passport.copy}}</button>
+               <button id="btn-focus-relations" type="button" aria-label="{{i18n:viewer.passport.relations.show}}" aria-expanded="false" aria-controls="relationship-lens-list">{{i18n:viewer.passport.relations}}</button>
+@@ -432,6 +434,7 @@
+           <div class="relationship-lens-copy">
+             <strong class="relationship-lens-title" id="relationship-lens-title"><span id="focus-label"></span></strong>
+             <span class="semantic-passport-detail" id="focus-detail" hidden></span>
++            <span class="semantic-passport-preview" id="focus-explanation-preview" hidden></span>
+             <div class="inspector-badges" id="focus-badges" hidden>
+               <span id="focus-tag" data-passport="tag" hidden></span>
+               <span id="focus-brand" data-passport="brand" hidden></span>
+@@ -442,6 +445,7 @@
+               <div class="semantic-passport-drilldowns-list" id="focus-drilldowns-list" role="group" aria-label="{{i18n:viewer.passport.drilldowns.list}}"></div>
+               <small class="semantic-passport-drilldowns-hint">{{i18n:viewer.passport.drilldowns.hint}}</small>
+             </div>
++            <dl class="semantic-passport-process" id="focus-process" hidden></dl>
+             <div class="semantic-passport-payload" id="focus-payload" hidden role="group" aria-labelledby="focus-payload-title">
+               <div class="semantic-passport-payload-head">
+                 <span class="semantic-passport-payload-label" id="focus-payload-title">{{i18n:viewer.passport.payload}}</span>
+@@ -1728,7 +1732,7 @@
+         Archify.focus.explain();
+       } else if (e.key === 'Escape' && Archify.focus.active()) {
+         e.preventDefault();
+-        Archify.focus.clear({ restoreFocus: true });
++        Archify.focus.clear({ restoreFocus: true, preserveView: true });
+       } else if (e.key === 'Escape' && Archify.presentation.active()) {
+         e.preventDefault();
+         Archify.presentation.exit();
+diff --git a/viewer/viewer-camera.js b/viewer/viewer-camera.js
+index c57f9eb..b91e3b5 100644
+--- a/viewer/viewer-camera.js
++++ b/viewer/viewer-camera.js
+@@ -444,8 +444,12 @@
+         }
+         var chip = document.getElementById('focus-chip');
+         if (chip && !chip.hidden) {
+-          var lensEnd = chip.offsetLeft + chip.offsetWidth + 24 - (svg.offsetLeft || 0);
+-          left = Math.max(left, Math.min(svgWidth * 0.42, lensEnd));
++          var lensStart = chip.offsetLeft - (svg.offsetLeft || 0);
++          if (lensStart + chip.offsetWidth / 2 > svgWidth / 2) {
++            right = Math.min(right, Math.max(svgWidth * 0.58, lensStart - 24));
++          } else {
++            left = Math.max(left, Math.min(svgWidth * 0.42, lensStart + chip.offsetWidth + 24));
++          }
+         }
+         if (right <= left || bottom <= top) return false;
+         var maxScale = options.maxScale || (options.includeNeighbors ? 1.9 : 2.15);
+@@ -632,9 +636,73 @@
+       window.addEventListener('hashchange', function () { requestAnimationFrame(syncSemantic); });
+       apply();
+       pinControls();
+-      requestAnimationFrame(syncSemantic);
++      // Carry only diagram coordinates and the camera mode between siblings.
++      // No shared storage is required between independently opened local files.
++      function captureViewport() {
++        var rendered = sampleRenderedState();
++        var camera = cameraSettled(rendered) ? state : rendered;
++        return [camera.scale, camera.x, camera.y, window.scrollX, window.scrollY,
++          container.scrollLeft, container.scrollTop, camera.mode].join('~');
++      }
++      function parseViewport(value) {
++        if (typeof value !== 'string' || value.length > 192) return null;
++        var parts = value.split('~');
++        var mode = parts.pop();
++        if (parts.length !== 7 || !['overview', 'manual', 'semantic'].includes(mode) ||
++            parts.some(function (part) { return !part || !Number.isFinite(Number(part)); })) return null;
++        var n = parts.map(Number);
++        if (n[0] < minimumZoom || n[0] > maximumZoom) return null;
++        return { camera: { scale: n[0], x: n[1], y: n[2], mode: mode },
++          pageX: n[3], pageY: n[4], scrollLeft: n[5], scrollTop: n[6] };
++      }
++      function restoreViewport(saved) {
++        stopCameraMotion('return', false);
++        state = saved.camera;
++        container.classList.add('is-camera-transaction');
++        autoScrollUntil = Date.now() + 100;
++        container.scrollLeft = saved.scrollLeft;
++        apply();
++        container.scrollTo({ left: saved.scrollLeft, top: saved.scrollTop, behavior: 'instant' });
++        window.scrollTo({ left: saved.pageX, top: saved.pageY, behavior: 'instant' });
++        container.classList.remove('is-camera-transaction');
++        Archify.focus.reposition();
++      }
++      function restoreReturn() {
++        var fragment = new URLSearchParams(location.hash.slice(1));
++        var nativeReturn = history.state && history.state.archifyReturn;
++        var saved = parseViewport(fragment.get('archifyView')) || parseViewport(nativeReturn && nativeReturn.viewport);
++        if (!saved) return false;
++        if (nativeReturn && nativeReturn.nodeId && Archify.focus.active() !== nativeReturn.nodeId) {
++          Archify.focus.set(nativeReturn.nodeId, { toggle: false, updateUrl: false });
++        }
++        var entryState = Object.assign({}, history.state);
++        delete entryState.archifyReturn;
++        try {
++          if (fragment.has('archifyView')) {
++            fragment.delete('archifyView');
++            var url = new URL(location.href);
++            url.hash = fragment.toString();
++            history.replaceState(entryState, '', url.href);
++          } else history.replaceState(entryState, '');
++        } catch (_) {}
++        restoreViewport(saved);
++        return true;
++      }
++      // Cold returns restore after layout, before the usual deep-link camera.
++      // A bfcache return already has layout and receives pageshow a second time.
++      var hasReturn = (history.state && history.state.archifyReturn) ||
++        new URLSearchParams(location.hash.slice(1)).has('archifyView');
++      if (!hasReturn) requestAnimationFrame(syncSemantic);
++      window.addEventListener('pageshow', function (event) {
++        if (hasReturn || event.persisted) requestAnimationFrame(function () {
++          if (!restoreReturn() && hasReturn) syncSemantic();
++          hasReturn = false;
++        });
++      });
+
+       return {
++        captureViewport: captureViewport,
++        validViewport: function (value) { return !!parseViewport(value); },
+         zoomIn: function () { zoom(state.scale + 0.25); },
+         zoomOut: function () { zoom(state.scale - 0.25); },
+         reset: reset,
