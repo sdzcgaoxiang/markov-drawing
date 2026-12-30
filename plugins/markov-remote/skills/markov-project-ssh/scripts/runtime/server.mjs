@@ -1,3 +1,6 @@
+import { remotePath, summary } from "./operation.mjs";
+import { createRoutes, routeEnv, diagnose, systemProxies } from "./routes.mjs";
+import { agentLabel, preview } from "./agent-activity.mjs";
 import http from "node:http";
 import fs from "node:fs";
 import os from "node:os";
@@ -10,7 +13,7 @@ import { pipeline } from "node:stream";
 import { createRiskAudit } from "./risk-audit.mjs";
 import { attachTerminals, serveTerminal } from "./terminal-server.mjs";
 import { bootstrapPublicKey } from "./bootstrap-key.mjs";
-import { remotePath, summary } from "./operation.mjs";
+import { chooseDirectory, downloadTarget, publishDownload, revealFile } from "./download.mjs";
 
 const project = process.cwd();
 const root = path.resolve(process.env.MARKOV_SSH_DATA || path.join(os.homedir(), ".markov-project-ssh"));
@@ -29,6 +32,11 @@ db.exec(`PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS ops(id TEXT PRIMARY KEY,host TEXT,actor TEXT,kind TEXT,cmd TEXT,local TEXT,remote TEXT,task TEXT,status TEXT,start INTEGER,end INTEGER,code INTEGER);
 CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY,op TEXT,time INTEGER,actor TEXT,message TEXT);
 CREATE INDEX IF NOT EXISTS by_op ON events(op,id);`);
+if (!db.prepare("PRAGMA table_info(ops)").all().some(col => col.name === "downloadPolicy")) {
+  db.exec("ALTER TABLE ops ADD COLUMN downloadPolicy TEXT");
+}
+if (!db.prepare("PRAGMA table_info(ops)").all().some(col => col.name === "agentName"))
+  db.exec("ALTER TABLE ops ADD COLUMN agentName TEXT NOT NULL DEFAULT ''");
 // Existing audit databases must remain readable after upgrading.
 for (const table of ["ops", "events"]) {
   const columns = db.prepare("PRAGMA table_info(" + table + ")").all();
@@ -71,8 +79,9 @@ const windows = process.platform === "win32";
 const helperSource = fileURLToPath(new URL(windows ? "windows-credential.cs" : "keychain.c", import.meta.url));
 const helper =
   process.env.MARKOV_SSH_KEYCHAIN_HELPER ||
-  path.join(root, "bin", windows ? "markov-ssh-credential.exe" : "markov-ssh-keychain");
-if (!process.env.MARKOV_SSH_KEYCHAIN_HELPER) {
+  (windows || process.platform === "darwin" ?
+  path.join(root, "bin", windows ? "markov-ssh-credential.exe" : "markov-ssh-keychain") : null);
+if (helper && !process.env.MARKOV_SSH_KEYCHAIN_HELPER) {
   fs.mkdirSync(path.dirname(helper), { recursive: true, mode: 0o700 });
   if (
     !fs.existsSync(helper) ||
@@ -98,17 +107,21 @@ if (!process.env.MARKOV_SSH_KEYCHAIN_HELPER) {
   }
 }
 const accountFor = (host, username) => username + "@" + host;
+const winCredentialDir = path.join(root, "credentials");
+function runCredentialHelper(args, options = {}) {
+  if (!helper) throw Error("未配置本机凭据存储");
+  return execFileSync(helper, args, { windowsHide:true, ...options });
+}
 function hasPassword(host, username) {
-  if (!username) return false;
+  if (!username || !helper) return false;
   try {
-    execFileSync(helper, ["exists", accountFor(host, username)], {
+    runCredentialHelper(["exists", accountFor(host, username)], {
       stdio: "ignore",
-      windowsHide: true,
     });
     return true;
   } catch (error) {
     if (error.status === 3) return false;
-    throw Error("无法访问本机凭据存储");
+    throw Error("无法访问本机登录凭据库");
   }
 }
 const profileFor = (host) =>
@@ -140,15 +153,16 @@ const event = (id, actor, msg, purpose = "", outputOffset = null, input = false)
     .run(id, Date.now(), actor, msg, purpose, outputOffset, Number(input));
 const riskAudit = createRiskAudit(db, event);
 const dir = (id) => path.join(root, "runs", id);
-function createOperation({ id, host, actor, kind, cmd = "", local = "", remote = "", task = "", purpose = "", status }) {
+function createOperation({ id, host, actor, kind, cmd = "", local = "", remote = "", task = "", status, agentName = "", purpose = "", downloadPolicy = null }) {
   const run = dir(id);
   fs.mkdirSync(run, { mode: 0o700 });
   try {
     fs.writeFileSync(path.join(run, "output.log"), "", { mode: 0o600 });
     db.exec("BEGIN");
     try {
-      db.prepare("insert into ops(id,host,actor,kind,cmd,local,remote,task,status,start,purpose) values(?,?,?,?,?,?,?,?,?,?,?)").run(
-        id, host, actor, kind, cmd, local, remote, task, status, Date.now(), purpose,
+      db.prepare(`INSERT INTO ops(id,host,actor,kind,cmd,local,remote,task,status,start,downloadPolicy,agentName,purpose)
+        VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(
+        id, host, actor, kind, cmd, local, remote, task, status, Date.now(), downloadPolicy, agentName, purpose,
       );
       db.prepare("INSERT OR IGNORE INTO host_list(host) VALUES(?)").run(host);
       event(id, actor, "submitted", purpose, kind === "terminal" && purpose ? 0 : null);
@@ -193,12 +207,22 @@ function publicKeyOptions(config) {
 }
 
 function shellArgument(value) {
+  if (windows && !/^[\w@%+=:,./-]+$/.test(value)) return "'" + value.replaceAll("'", "''") + "'";
   if (/^[\w@%+=:,./-]+$/.test(value)) return value;
-  if (windows) return "'" + value.replaceAll("'", "''") + "'";
   return "'" + value.replaceAll("'", "'\\''") + "'";
 }
 
-function sshConnection(host) {
+const routes = createRoutes(db, {
+  credential: runCredentialHelper, helper, credentialDir: winCredentialDir, jumpLogin: loginFor,
+});
+
+function sshConnection(host, selection) {
+  const route = routes.resolve(host, selection);
+  const login = loginFor(host);
+  return { opts: [...route.opts, ...login.opts], env: routeEnv(login.env, route.id), route };
+}
+
+function loginFor(host) {
   const profile = profileFor(host);
   if (profile && !hasPassword(host, profile.username))
     throw Error("请先在管理台填写 SSH 用户名和密码。");
@@ -229,41 +253,40 @@ function sshConnection(host) {
   return { opts, env };
 }
 
+// Older panels also sent a hidden upload path on download. Never trust that field.
+function destination(op) {
+  return op.downloadPolicy ? op.local : path.join(dir(op.id), "download");
+}
 function launch(op) {
   const { id, host, kind, cmd, local } = op;
-  // Pending approvals may predate path validation.
   const remote = kind === "exec" ? "" : remotePath(op.remote);
-  const { opts, env } = sshConnection(host);
+  const { opts, env, route } = sshConnection(host);
+  if (route.id !== "system") event(id, "system", "连接策略 " + route.label);
   const src = path.resolve(project, local || ".");
-  const dest = path.join(dir(id), "download");
+  const dest = kind === "download" ? destination(op) : null;
+  const staging = dest && path.join(path.dirname(dest), ".markov-" + id + ".part");
+  const temp = staging && path.join(staging, "file");
   const args =
     kind === "exec"
       ? [...opts, host, cmd]
       : kind === "upload"
         ? [...opts, "--", src, host + ":" + remote]
-        : [...opts, "--", host + ":" + remote, dest];
+        : [...opts, "--", host + ":" + remote, temp];
   const program = kind === "exec" ? "ssh" : "scp";
-  fs.writeFileSync(
-    path.join(dir(id), "manifest.json"),
-    JSON.stringify(
-      {
-        id,
-        host,
-        kind,
-        program,
-        args,
-        download: kind === "download" ? dest : null,
-      },
-      null,
-      2,
-    ),
-  );
+  const manifest = { id, host, kind, program, args, download: dest };
+  const saveManifest = () => fs.writeFileSync(
+    path.join(dir(id), "manifest.json"), JSON.stringify(manifest, null, 2));
+  saveManifest();
   db.prepare("update ops set status='running' where id=?").run(id);
   event(id, "system", "running");
-  const child = spawn(program, args, {
-    env,
-    stdio: ["ignore", "pipe", "pipe"],
-  });
+  if (staging) fs.mkdirSync(staging, {mode:0o700});
+  let child;
+  try {
+    child = spawn(program, args, { env, windowsHide:true, stdio: ["ignore", "pipe", "pipe"] });
+  } catch (error) {
+    if (temp) fs.rmSync(staging, {recursive:true, force:true});
+    throw error;
+  }
   jobs.set(id, child);
   const log = path.join(dir(id), "output.log");
   for (const stream of [child.stdout, child.stderr])
@@ -272,16 +295,29 @@ function launch(op) {
   child.on("close", (code, signal) => {
     jobs.delete(id);
     const uncertain = signal || code === 255 || get(id).status === "cancelling";
-    if (!uncertain && code === 0 && kind === "download") {
+    let status = uncertain ? "unknown" : code === 0 ? "success" : "failed";
+    if (temp) {
       try {
-        if (!fs.lstatSync(dest).isFile()) throw Error("not a file");
-      } catch {
-        fs.appendFileSync(log, "未生成本地下载文件\n");
-        finish(id, "failed", code);
-        return;
+        if (status === "success") {
+          if (!fs.lstatSync(temp, {throwIfNoEntry:false})?.isFile()) throw Error("未生成本地下载文件");
+          if (!windows) fs.chmodSync(temp, 0o600);
+          const saved = publishDownload(temp, dest, op.downloadPolicy || "cancel");
+          db.prepare("UPDATE ops SET local=? WHERE id=?").run(saved, id);
+          if (saved !== dest) {
+            manifest.download = saved;
+            saveManifest();
+          }
+          event(id, "system", "已保存到 " + saved);
+        }
+      } catch (error) {
+        status = "failed";
+        fs.appendFileSync(log, error.message + "\n");
+      } finally {
+        try { fs.rmSync(staging, {recursive:true, force:true}); }
+        catch (error) { fs.appendFileSync(log, "临时文件清理失败 " + error.message + "\n"); }
       }
     }
-    finish(id, uncertain ? "unknown" : code === 0 ? "success" : "failed", code);
+    finish(id, status, code);
   });
 }
 function start(op) {
@@ -332,9 +368,9 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && u.pathname === "/api/hosts")
       return send(listHosts());
     if (req.method === "GET" && u.pathname === "/api/risk-audit") return send(riskAudit.get());
-    if (req.method === "GET" && u.pathname === "/api/ops") {
-      return send(all(u.searchParams.get("search") || "", u.searchParams.get("actor") || ""));
-    }
+    if (req.method === "GET" && u.pathname === "/api/ops") return send(all(u.searchParams.get("search") || "", u.searchParams.get("actor") || ""));
+    if (req.method === "GET" && u.pathname === "/api/system-proxies") return send(systemProxies());
+    if (req.method === "GET" && u.pathname === "/api/routes") return send(routes.summary(u.searchParams.get("host")));
     if (req.method === "GET" && u.pathname === "/api/target") {
       const host = u.searchParams.get("host");
       if (!validHost(host)) return send("invalid host", 400);
@@ -348,11 +384,11 @@ const server = http.createServer(async (req, res) => {
             ...(profile.port ? ["-p", profile.port] : []),
           ]
         : keyOptions;
-      const cfg = execFileSync("ssh", ["-G", ...loginOptions, host], {
-        encoding: "utf8",
+      const route = routes.resolve(host);
+      const cfg = execFileSync("ssh", ["-G", ...route.opts, ...loginOptions, host], {
+        encoding: "utf8", windowsHide:true,
         stdio: ["ignore", "pipe", "ignore"],
         timeout: 3000,
-        windowsHide: true,
       });
       const lines = cfg.split(/\r?\n/);
       const target = Object.fromEntries(
@@ -364,19 +400,20 @@ const server = http.createServer(async (req, res) => {
         .filter((line) => line.startsWith("identityfile "))
         .map((line) => line.slice("identityfile ".length));
       const effectivePort = profile?.port || keyConfig?.port || target.port;
-      let command = ["ssh", ...keyOptions, host].map(shellArgument).join(" ");
+      let command = ["ssh", ...route.opts, ...keyOptions, host].map(shellArgument).join(" ");
       if (profile) {
         command = username
           ? [
-              "ssh", "-p", effectivePort,
+              "ssh", ...route.opts, "-p", effectivePort,
               "-o", "PreferredAuthentications=password",
               "-o", "PubkeyAuthentication=no",
               "-l", username, host,
-            ].join(" ")
+            ].map(shellArgument).join(" ")
           : null;
       }
       return send({
         ...target,
+        route: { id: route.id, label: route.label },
         user: username || keyConfig?.username || target.user,
         port: effectivePort,
         authMode: profile ? "password" : "publickey",
@@ -435,13 +472,24 @@ const server = http.createServer(async (req, res) => {
       if (terminalResponse) return send(await terminalResponse);
     }
     if (req.method === "POST" && u.pathname === "/api/risk-audit") return send(riskAudit.save(body));
-    if (req.method === "POST" && u.pathname === "/api/hosts") {
-      const { host, action, label } = body;
+    if (req.method === "POST" && u.pathname === "/api/routes") {
+      if (body.action !== "test") return send(routes.change(body));
+      if (!validHost(body.host) || !activeHost.get(body.host)) return send("请选择已添加的服务器", 400);
+      return send(await diagnose(body.host, sshConnection(body.host, body.route)));
+    }
+    const deleteHost = req.method === "DELETE" && u.pathname.match(/^\/api\/hosts\/([^/]+)$/);
+    if (deleteHost || (req.method === "POST" && u.pathname === "/api/hosts")) {
+      const { host, action, label } = deleteHost
+        ? { host: decodeURIComponent(deleteHost[1]), action: "remove" }
+        : body;
       if (
         !validHost(host) ||
         !["add", "rename", "remove", "import"].includes(action)
       )
         return send("服务器操作无效", 400);
+      if (action === "remove") routes.checkRemoval(host);
+      if (action === "remove" && terminals.hasHost(host))
+        return send("这台服务器仍有持久化终端，请先断开对应会话", 409);
       if (
         action === "rename" &&
         (typeof label !== "string" || !label.trim() || label.trim().length > 80)
@@ -503,13 +551,12 @@ const server = http.createServer(async (req, res) => {
       const normalizedPort = portText ? String(Number(portText)) : "";
       const secret = Buffer.from(password, "utf8");
       try {
-        execFileSync(helper, ["store", accountFor(host, username)], {
+        runCredentialHelper(["store", accountFor(host, username)], {
           input: secret,
           stdio: ["pipe", "ignore", "pipe"],
-          windowsHide: true,
         });
-      } catch {
-        return send("无法保存凭据，请检查当前用户的凭据存储。", 400);
+      } catch (err) {
+        return send(err.message || "无法保存到本机凭据库，请确认系统凭据库可用。", 400);
       } finally {
         secret.fill(0);
         delete body.password;
@@ -545,9 +592,10 @@ const server = http.createServer(async (req, res) => {
       const normalizedPort = portText ? String(Number(portText)) : "";
       const rawPassword = password;
       delete body.password;
+      const route = routes.resolve(host);
       const result = await bootstrapPublicKey({
+        nativeHelper: helper, routeOpts: route.opts, routeEnv: routeEnv(process.env, route.id),
         root,
-        nativeHelper: helper,
         host,
         username,
         port: normalizedPort,
@@ -583,8 +631,7 @@ const server = http.createServer(async (req, res) => {
       ) {
         return send("请填写有效的用户名、端口或私钥路径", 400);
       }
-      const relativeToHome = identityFile.startsWith("~/") || (windows && identityFile.startsWith("~\\"));
-      const file = relativeToHome
+      const file = identityFile.startsWith("~/") || (windows && identityFile.startsWith("~\\"))
         ? path.join(os.homedir(), identityFile.slice(2))
         : identityFile;
       if (file && (!path.isAbsolute(file) || !fs.statSync(file, { throwIfNoEntry: false })?.isFile())) {
@@ -606,7 +653,10 @@ const server = http.createServer(async (req, res) => {
       return send({ saved: true, authMode: "publickey" });
     }
     const actor = body.actor === "agent" ? "agent" : "human";
-    if (req.method === "POST" && u.pathname === "/api/ops") {
+    if (req.method === "POST" && u.pathname === "/api/download-directory")
+      return send({directory: await chooseDirectory()});
+    const customDownload = u.pathname === "/api/downloads";
+    if (req.method === "POST" && (u.pathname === "/api/ops" || customDownload)) {
       const {
         host,
         kind = "exec",
@@ -615,9 +665,11 @@ const server = http.createServer(async (req, res) => {
         remote: rawRemote = "",
         task = "",
         review = false,
+        alias = "", purpose = "", owner = "",
       } = body;
       if (
-        !validHost(host) ||
+        !validHost(host) || (customDownload && kind !== "download") ||
+        ![alias, owner, purpose].every(s => typeof s === "string" && s.length <= 240 && !/[\x00-\x1f\x7f]/.test(s)) ||
         ![cmd, local, rawRemote, task].every(
           (s) => typeof s === "string" && !s.includes("\0"),
         ) ||
@@ -629,18 +681,29 @@ const server = http.createServer(async (req, res) => {
         return send("请填写目标与操作内容", 400);
       const id = randomUUID();
       const remote = kind === "exec" ? "" : remotePath(rawRemote);
-      createOperation({ id, host, actor, kind, cmd, local, remote, task, purpose: body.purpose,
+      const target = customDownload ? downloadTarget({...body, remote}) : null;
+      if (target?.confirmation) return send(target, 409);
+      createOperation({ id, host, actor, kind, cmd, remote, task,
+        agentName: actor === "agent" ? agentLabel(alias, owner) : "", purpose: preview(purpose),
+        local: kind === "download" ? target?.local ?? path.join(dir(id), "download") : local,
+        downloadPolicy: target?.policy,
         status: review ? "pending" : "queued",
       });
       if (!review) start(get(id));
       return send(get(id), 201);
     }
     const match = u.pathname.match(
-      /^\/api\/ops\/([\da-f-]+)(?:\/(approve|cancel|transcript))?$/,
+      /^\/api\/ops\/([\da-f-]+)(?:\/(approve|cancel|transcript|reveal))?$/,
     );
     if (!match || !get(match[1])) return send("unknown operation", 404);
     const [, id, action] = match,
       op = get(id);
+    if (op.kind === "download") op.local = destination(op);
+    if (req.method === "POST" && action === "reveal") {
+      if (op.kind !== "download" || op.status !== "success") return send("仅可定位成功下载的文件", 409);
+      await revealFile(op.local);
+      return send({revealed:true});
+    }
     if (req.method === "GET" && action === "transcript" && op.kind === "terminal") {
       const file = path.join(dir(id), "output.log");
       const size = fs.statSync(file).size;
@@ -671,7 +734,7 @@ const server = http.createServer(async (req, res) => {
       } finally {
         fs.closeSync(fd);
       }
-      const downloadPath = op.kind === "download" && op.status === "success" ? path.join(dir(id), "download") : null;
+      const downloadPath = op.kind === "download" && op.status === "success" ? op.local : null;
       return send({
         op,
         summary: summary(op, tail.toString()),
@@ -699,7 +762,7 @@ const server = http.createServer(async (req, res) => {
       ["pending", "running"].includes(op.status)
     ) {
       if (op.kind === "terminal") {
-        terminals.disconnect(id, actor);
+        terminals.disconnect(id, actor, body.owner);
         return send(get(id));
       }
       event(id, actor, "cancel requested");
@@ -720,8 +783,8 @@ function validHost(host) {
 }
 const activeHost = db.prepare("SELECT 1 FROM host_list WHERE host=? AND removed=0");
 const terminalAudit = {
-  start(id, host, actor, args, purpose) {
-    createOperation({ id, host, actor, purpose, kind: "terminal", status: "running" });
+  start(id, host, actor, args, task, agentName, purpose) {
+    createOperation({ id, host, actor, kind: "terminal", task, agentName, purpose, status: "running" });
     try {
       fs.writeFileSync(path.join(dir(id), "manifest.json"),
         JSON.stringify({ id, host, kind: "terminal", program: "ssh", args }, null, 2),
@@ -737,6 +800,21 @@ const terminalAudit = {
   },
   append(id, data) {
     fs.appendFileSync(path.join(dir(id), "output.log"), data);
+  },
+  task(id, task, message) {
+    db.prepare("UPDATE ops SET task=? WHERE id=?").run(task, id);
+    event(id, "agent", message);
+  },
+  rename(id, name, task) {
+    db.exec("BEGIN");
+    try {
+      db.prepare("UPDATE ops SET task=? WHERE id=?").run(task, id);
+      event(id, "human", "会话命名为 " + name);
+      db.exec("COMMIT");
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
   },
   event,
   risk: riskAudit.check,

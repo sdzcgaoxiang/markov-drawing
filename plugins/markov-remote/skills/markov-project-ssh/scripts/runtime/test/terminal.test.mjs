@@ -206,7 +206,7 @@ test("configured targets expose copyable zsh login commands without credentials"
     "ssh -p 2222 -o PreferredAuthentications=password -o PubkeyAuthentication=no -l root password-host");
   for (const url of ["/", "/terminal?host=" + host]) {
     const page = await fetch(origin + url);
-    assert.match(await page.text(), /本机 SSH 登录命令/);
+    assert.match(await page.text(), /本机登录命令/);
   }
 });
 
@@ -261,7 +261,7 @@ function runCli(args, review = false) {
   return new Promise((resolve, reject) => {
     const cli = spawn(process.execPath,
       [fileURLToPath(new URL("../manage.mjs", import.meta.url)), ...args],
-      { env: { ...process.env, MARKOV_SSH_PORT: url.port, MARKOV_SSH_REVIEW: review ? "1" : "0" }, stdio: ["ignore", "pipe", "pipe"] });
+      { env: { ...process.env, CODEX_THREAD_ID:"fixture", MARKOV_SSH_PORT: url.port, MARKOV_SSH_REVIEW: review ? "1" : "0" }, stdio: ["ignore", "pipe", "pipe"] });
     let output = "";
     let error = "";
     cli.stdout.setEncoding("utf8").on("data", (data) => { output += data; });
@@ -338,13 +338,20 @@ test("Agent and page share one terminal across mode switches", async (t) => {
   const note = detail.events.find(row => row.purpose === purpose);
   assert.equal(note.message, "提交命令 printf hello");
   assert.ok(note.output_offset > 0);
-  const conflict = await fetch(origin + "/api/terminal/connect", {
+  const other = await fetch(origin + "/api/terminal/connect", {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ host: "key-config-host" }),
   });
-  assert.equal(conflict.status, 409);
-
+  assert.equal(other.status, 200);
+  const peer = (await other.json()).session;
+  assert.notEqual(peer.id, id);
+  await fetch(origin + "/api/terminal/disconnect", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({session:peer.id}),
+  });
+  await control(socket, true);
   socket.send(Buffer.from("export MARKOV_SHARED=visible\r"));
+  await control(socket, false);
   await agent("send", id, 'printf "\\nagent:%s\\n" "$MARKOV_SHARED"');
   await until(() => /\r?\nagent:visible\r?\n/.test(screen), "Agent output did not reach the webpage");
   assert.match(await agent("read", id), /\r?\nagent:visible\r?\n/);
@@ -366,14 +373,14 @@ test("Agent and page share one terminal across mode switches", async (t) => {
   const ending = once(socket, "close");
   await agent("send", id, "exit");
   await ending;
-  const final = await agent("status");
+  const final = await agent("status", "--all");
   assert.ok(final.includes(id));
 
   const page = await fetch(origin + "/");
   const html = await page.text();
   assert.match(html, /持久化终端/);
-  assert.match(html, /单次执行命令/);
-  assert.match(html, /编辑配置/);
+  assert.match(html, /单次命令/);
+  assert.match(html, /主机设置/);
   assert.doesNotMatch(html, /target="_blank"/);
 });
 
@@ -396,11 +403,13 @@ test("source badges replay by input offset without recording individual browser 
   await until(() => view.read().includes("test-shell> "), "missing initial prompt");
   await agent("exec", id, "echo AGENT-A", "--purpose", "说明只在选择显示时发送");
   await until(() => view.read().includes("AGENT-A"), "missing agent output");
+  await control(view.ws, true);
   for (const key of "echo HUMAN-B\r") view.ws.send(Buffer.from(key));
   await until(() => view.read().includes("HUMAN-B"), "missing human output");
   const api = async route => (await fetch(origin + "/api/" + route)).json();
   const humanList = await api("ops?actor=human");
   assert.equal(humanList.find(op => op.id === id).matching_actor, "human");
+  await control(view.ws, false);
   await agent("exec", id, "echo AGENT-C");
   await manage("--human", "terminal", "exec", id, "echo HUMAN-D");
   await until(() => view.read().includes("HUMAN-D"), "manual CLI did not write");
@@ -446,11 +455,13 @@ test("persistent terminal history remains auditable after disconnect", async (t)
   const command = 'printf "\\nAUDITED-AGENT\\n"';
   assert.equal((await post("terminal/exec", { session: id, line: command, actor: "agent" })).status, 200);
   await until(() => /\r?\nAUDITED-AGENT\r?\n/.test(screen), "audited command did not run");
+  await control(socket, true);
   socket.send(Buffer.from('stty -echo; printf "\\nINPUT-READY\\n"; read reply; stty echo; printf "\\nUSER-OUTPUT\\n"\r'));
   await until(() => /\r?\nINPUT-READY\r?\n/.test(screen), "non-echoing prompt was not ready");
   socket.send(Buffer.from("test-non-echoed-input\r"));
   await until(() => /\r?\nUSER-OUTPUT\r?\n/.test(screen), "browser input did not reach the PTY");
 
+  await control(socket, false);
   const ending = once(socket, "close");
   assert.equal((await post("terminal/exec", { session: id, line: "exit", actor: "agent" })).status, 200);
   await ending;
@@ -520,7 +531,7 @@ test("high-risk rules are editable, optional and shared by both command modes", 
 
   await save({ enabled: true, rules: ["printf"] });
   assert.deepEqual(await risks(await queued("del no-longer-configured")), []);
-  const connected = await fetchApi("terminal/connect", { host });
+  const connected = await fetchApi("terminal/connect", { host, actor: "agent" });
   assert.equal(connected.status, 200);
   const { session: { id } } = await connected.json();
   const socket = new WebSocket(origin.replace("http:", "ws:") +
@@ -531,8 +542,10 @@ test("high-risk rules are editable, optional and shared by both command modes", 
   await once(socket, "open");
   await until(() => screen.includes("test-shell> "), "terminal prompt missing");
 
+  await control(socket, true);
   socket.send(Buffer.from('printf "\\nWEB-RISK\\n"\r'));
   await until(() => /\r?\nWEB-RISK\r?\n/.test(screen), "web command did not reach the terminal");
+  await control(socket, false);
   assert.equal((await fetchApi("terminal/exec", {
     session: id, actor: "agent", line: 'printf "\\nAGENT-RISK\\n"',
   })).status, 200);
@@ -542,6 +555,7 @@ test("high-risk rules are editable, optional and shared by both command modes", 
   assert.match(hits[0].message, /WEB-RISK/);
   assert.match(hits[1].message, /AGENT-RISK/);
   const ending = once(socket, "close");
+  await control(socket, true);
   socket.send(Buffer.from("exit\r"));
   await ending;
 
@@ -550,6 +564,21 @@ test("high-risk rules are editable, optional and shared by both command modes", 
   assert.match(html, /id="riskAuditRules"/);
   assert.match(html, /id="riskOnly"/);
 });
+
+async function control(socket, acquire, expect = acquire) {
+  let ack;
+  const receive = (data, binary) => {
+    if (!binary && JSON.parse(data).type === "control") ack = JSON.parse(data);
+  };
+  socket.on("message", receive);
+  try {
+    socket.send(JSON.stringify({ type: acquire ? "claim" : "release" }));
+    await until(() => ack || socket.readyState === WebSocket.CLOSED, "control request timed out");
+    assert.equal(ack?.writable, expect);
+  } finally {
+    socket.off("message", receive);
+  }
+}
 
 test("remote file view follows shell cwd, previews quoted paths and records individual command times", {
   skip: process.platform !== "darwin" && "macOS zsh fixture",
@@ -706,4 +735,325 @@ test("run reuses a single idle terminal and attributes only this command's outpu
   const audit = await (await fetch(origin + "/api/ops/" + session)).json();
   assert.ok(audit.events.some(e => e.purpose === "确认共享环境"));
   assert.doesNotMatch(JSON.stringify(audit.events), /NEVER-SENT/);
+});
+
+function cli(thread, agent = "", task = "", extraEnv = {}) {
+  return (...args) => new Promise((resolve, reject) => {
+    const proc = spawn(process.execPath, [fileURLToPath(new URL("../manage.mjs", import.meta.url)), ...args], {
+      env: { ...process.env, MARKOV_SSH_PORT: new URL(origin).port, CODEX_THREAD_ID: thread,
+        CODEX_SESSION_ID: "", MARKOV_SSH_AGENT: agent, MARKOV_SSH_TASK: task, MARKOV_SSH_VERBOSE: "", ...extraEnv },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+    let out = "", error = "";
+    proc.stdout.on("data", data => out += data);
+    proc.stderr.on("data", data => error += data);
+    proc.on("error", reject);
+    proc.on("close", code => code ? reject(new Error(error)) :
+      resolve(args[1] === "read" || args.includes("--help") ? out : JSON.parse(out)));
+  });
+}
+
+test("CLI respects the selected port and provides offline usage", async () => {
+  for (const port of ["", "0", "65536", "47832/other"]) {
+    await assert.rejects(cli("port", "", "", { MARKOV_SSH_PORT: port })("--help"), /MARKOV_SSH_PORT/);
+  }
+  const usage = await cli("help")("--help");
+  assert.match(usage, /terminal connect[\s\S]*terminal exec[\s\S]*terminal read/);
+  assert.match((await cli("")("terminal", "status")).hint, /--all/);
+});
+
+async function observe(t, id) {
+  const socket = new WebSocket(origin.replace("http:", "ws:") + "/terminal/socket?session=" + id, { origin });
+  t.after(() => socket.terminate());
+  let screen = "";
+  socket.on("message", (data, binary) => { if (binary) screen += data.toString(); });
+  await once(socket, "open");
+  await until(() => screen.includes("test-shell> "), "shell missing");
+  return { socket, output: () => screen };
+}
+
+test("parallel CLI threads and subagents isolate PTYs, audit, cancellation and host selection", async (t) => {
+  const a = cli("thread-A", "", "训练基线"), b = cli("thread-B");
+  const connect = async (agent, name = host) => (await agent("terminal", "connect", name)).session;
+  const [first, second] = await Promise.all([connect(a), connect(b)]);
+  assert.notEqual(first.id, second.id);
+  assert.equal((await connect(a)).id, first.id);
+  const c = cli("thread-A", "review");
+  const sub = await connect(c);
+  assert.notEqual(sub.id, first.id);
+  await a("host", "add", "key-config-host");
+  const alt = await connect(a, "key-config-host");
+  assert.notEqual(alt.id, first.id);
+  const ambiguous = await a("terminal","status");
+  assert.equal(ambiguous.session,null);
+  assert.equal(ambiguous.sessions.length,2);
+  const status = await b("terminal", "status");
+  assert.equal(status.session.id, second.id);
+  assert.deepEqual(status.sessions.filter(s => s.mine).map(s => s.id), [second.id]);
+  assert.equal(status.sessions.length,1);
+  assert.ok((await b("terminal","status","--all")).sessions.some(s => s.id === alt.id));
+  const verbose = cli("thread-B", "", "", { MARKOV_SSH_VERBOSE: "1" });
+  const legacy = await verbose("terminal", "connect", host);
+  assert.equal(legacy.session.id, second.id);
+  assert.ok(legacy.sessions.some(s => s.id === alt.id));
+  const left = await observe(t, first.id), right = await observe(t, second.id);
+  await a("terminal", "exec", first.id, "export SESSION_TEST=apple; echo A-ready");
+  await b("terminal", "exec", second.id, 'echo B-${SESSION_TEST:-empty}');
+  await until(() => /\nB-empty\r?\n/.test(right.output()), "B inherited A's state");
+  assert.doesNotMatch(await a("terminal", "read", first.id), /B-empty/);
+  assert.doesNotMatch(right.output(), /A-ready/);
+  for (const args of [["terminal", "interrupt"], ["terminal", "disconnect"], ["cancel"], ["terminal","read"]])
+    await assert.rejects(b(...args, first.id), /其他|归属/);
+  await assert.rejects(b("terminal", "exec", first.id, "echo WRONG"), /其他|归属/);
+  await a("terminal", "exec", first.id, 'echo still-$SESSION_TEST');
+  await until(() => /\nstill-apple\r?\n/.test(left.output()), "A lost state");
+  const audit = await (await fetch(origin + "/api/ops/" + first.id)).json();
+  assert.match(audit.op.task, /训练基线/);
+  assert.doesNotMatch(JSON.stringify(audit.events), /WRONG/);
+  for (const [agent, s] of [[a, first], [b, second], [c, sub], [a, alt]])
+    await agent("terminal", "disconnect", s.id);
+});
+
+test("a viewer cannot type or resize, only one tab can take over, close returns control", async (t) => {
+  const agent = cli("watch-test");
+  const { session: { id } } = await agent("terminal", "connect", host);
+  const left = await observe(t, id), right = await observe(t, id);
+  left.socket.send(Buffer.from("echo UNSAFE\r"));
+  left.socket.send(JSON.stringify({ type: "resize", cols: 102, rows: 29 }));
+  await agent("terminal", "exec", id, "stty size");
+  await until(() => /\n\d+ \d+\r?\n/.test(left.output()), "size missing");
+  assert.doesNotMatch(left.output(), /UNSAFE|29 102/);
+  await control(left.socket, true);
+  await control(right.socket, true, false);
+  right.socket.send(Buffer.from("echo WRONG\r"));
+  await assert.rejects(agent("terminal", "exec", id, "echo WRONG"), /接管/);
+  await assert.rejects(agent("terminal", "interrupt", id), /接管/);
+  await assert.rejects(agent("cancel", id), /接管/);
+  left.socket.send(Buffer.from("echo HUMAN\r"));
+  await until(() => /\nHUMAN\r?\n/.test(right.output()), "typing did not reach owner");
+  assert.doesNotMatch(right.output(), /WRONG/);
+  left.socket.close();
+  await once(left.socket, "close");
+  await agent("terminal", "exec", id, "echo BACK");
+  await until(() => /\nBACK\r?\n/.test(right.output()), "control was not returned");
+  await agent("terminal", "disconnect", id);
+});
+
+test("manual shells and anonymous clients start independently and sharing requires opt-in", async () => {
+  const open = async () => (await (await fetch(origin + "/api/terminal/connect", {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ host })
+  })).json()).session.id;
+  const x = await open(), y = await open();
+  assert.notEqual(x, y);
+  const a = cli("shared-a"), b = cli("shared-b"), anon = cli("");
+  await assert.rejects(a("terminal", "interrupt", x), /其他|归属/);
+  const fresh = async () => (await anon("terminal", "connect", host)).session.id;
+  const one = await fresh(), two = await fresh();
+  assert.notEqual(one, two);
+  const share = async client => (await client("terminal", "connect", host, "--shared", "pair")).session;
+  const shared = await share(a);
+  await assert.rejects(b("terminal", "interrupt", shared.id), /其他|归属/);
+  assert.equal((await share(b)).id, shared.id);
+  await b("terminal", "exec", shared.id, "echo SHARED");
+  assert.notEqual((await a("terminal", "connect", host)).session.id, shared.id);
+  for (const id of [x, y, one, two, shared.id, (await a("terminal", "connect", host)).session.id])
+    await fetch(origin + "/api/terminal/disconnect", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({session: id})
+    });
+});
+
+test("host remove only hides the named server and records each change once", async () => {
+  const agent = cli("host-removal");
+  const target = "ops@removal.example";
+  const before = await agent("host", "list");
+  const added = await agent("host", "add", target);
+  await agent("host", "key-config", target, "--user", "operator", "--port", "2200");
+  await assert.rejects(agent("host", "remove"), /用法/);
+  await assert.rejects(agent("host", "remove", target, "extra"), /用法/);
+  assert.deepEqual(await agent("host", "list"), added);
+  assert.deepEqual(await agent("host", "remove", target), before);
+  assert.deepEqual(await agent("host", "list"), before);
+  assert.deepEqual(await agent("host", "delete", target), before);
+  assert.deepEqual(await agent("host", "add", target), added);
+  const restored = await agent("host", "target", target);
+  assert.equal(restored.keyConfig.username, "operator");
+  assert.equal(restored.keyConfig.port, "2200");
+  const db = new DatabaseSync(path.join(dir, "audit", "audit.sqlite"), { readOnly: true });
+  try {
+    const changes = db.prepare("SELECT action FROM host_changes WHERE host=? ORDER BY rowid").all(target);
+    assert.deepEqual(changes.map(row => row.action), ["add", "remove", "add"]);
+  } finally {
+    db.close();
+  }
+});
+
+test("DELETE validates the host alias and returns the updated list", async () => {
+  const agent = cli("host-api");
+  const target = "user@api.example";
+  const before = await agent("host", "list");
+  const added = await agent("host", "add", target);
+  const remove = alias => fetch(origin + "/api/hosts/" + encodeURIComponent(alias), { method: "DELETE" });
+  assert.equal((await remove(target + "/other")).status, 400);
+  assert.deepEqual(await agent("host", "list"), added);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const response = await remove(target);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), before);
+  }
+  assert.deepEqual(await agent("host", "list"), before);
+});
+
+test("a human can name a session without changing its identity, host or audit origin", async () => {
+  const a = cli("rename-thread", "", "初始任务");
+  const { session } = await a("terminal", "connect", host);
+  const post = (route, body) => fetch(origin + "/api/" + route, {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  try {
+    assert.equal((await post("hosts", { host, action: "remove" })).status, 409);
+    assert.equal((await fetch(origin + "/api/hosts/" + host, { method: "DELETE" })).status, 409);
+    await assert.rejects(a("host", "remove", host), /仍有持久化终端/);
+    const rename = (name, actor = "human") => post("terminal/rename", { session: session.id, name, actor });
+    assert.equal((await rename("   ")).status, 400);
+    assert.equal((await rename("名称", "agent")).status, 403);
+    const renamed = await rename("场景 3");
+    assert.equal(renamed.status, 200);
+    const { session: again } = await a("terminal", "connect", host);
+    assert.equal(again.id, session.id);
+    assert.equal(again.nickname, "场景 3");
+    assert.equal(again.task, "初始任务");
+    const record = await (await fetch(origin + "/api/ops/" + session.id)).json();
+    assert.ok(record.events.some(e => e.actor === "human" && e.message.includes("场景 3")));
+    assert.match(record.op.task, /场景 3/);
+    assert.match(record.op.task, /初始任务/);
+  } finally {
+    await a("terminal", "disconnect", session.id);
+  }
+});
+
+test("connection policy changes isolate shared and private terminals without terminating existing shells", async () => {
+  const agent = cli("route-check");
+  const sessions = new Set();
+  async function open(...flags) {
+    const {session} = await agent("terminal","connect",host,...flags);
+    sessions.add(session.id);
+    return session;
+  }
+  const saved = (await agent("route","list",host)).selected;
+  try {
+    const first = await open();
+    const shared = await open("--shared","demo");
+    await agent("route","set",host,"direct");
+    const second = await open();
+    assert.notEqual(first.id,second.id);
+    assert.equal(second.routeId,"direct");
+    assert.equal((await open()).id,second.id);
+    assert.notEqual((await open("--shared","demo")).id,shared.id);
+    assert.equal((await open("--route","system","--shared","demo")).id,shared.id);
+    assert.equal((await open("--route","system")).id,first.id);
+    const target = await agent("host","target",host);
+    assert.match(target.command,/ProxyCommand=none/);
+    assert.equal(target.route.id,"direct");
+    await assert.rejects(agent("terminal","connect",host,"--route","bad-id"),/不存在/);
+  } finally {
+    await agent("route","set",host,saved);
+    for (const id of sessions) await agent("terminal","disconnect",id);
+  }
+});
+
+test("both removal APIs protect jump hosts, restored hosts keep their connection policy", async () => {
+  const agent = cli("route-removal");
+  const gateway = "gate.example";
+  await agent("host","add",gateway);
+  await agent("route","set",gateway,"direct");
+  const change = body => fetch(origin + "/api/routes", {
+    method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body),
+  });
+  const {id} = await (await change({action:"save",type:"jump",address:gateway,name:"Gate"})).json();
+  assert.ok(id);
+  await assert.rejects(agent("host","remove",gateway),/跳板机/);
+  const response = await fetch(origin + "/api/hosts/" + gateway,{method:"DELETE"});
+  assert.match(await response.json(),/跳板机/);
+  assert.ok((await change({action:"delete",id})).ok);
+  await agent("host","remove",gateway);
+  await agent("host","add",gateway);
+  assert.equal((await agent("route","list",gateway)).selected,"direct");
+});
+
+test("agent steps describe purpose, retain shared attribution, protect input and survive a task switch", async () => {
+  const a = cli("steps-a","分析"), b = cli("steps-b","验证"), other = cli("steps-outsider");
+  const {session} = await a("terminal","connect",host,"--shared","steps","--task","定位异常");
+  const view = async () => (await a("terminal","status","--all")).sessions.find(s => s.id === session.id);
+  const id = session.id;
+  try {
+    await b("terminal","connect",host,"--task","验证结果","--shared","steps");
+    const submitted = await a("terminal","exec",id,"pwd","--purpose","定位工作目录");
+    assert.equal(submitted.submitted,true);
+    assert.equal(submitted.purpose,"定位工作目录");
+    assert.equal(submitted.next,"manage terminal read " + id);
+    assert.equal(submitted.sessions,undefined);
+    assert.equal(submitted.session.task,"定位异常");
+    const first = await view();
+    assert.equal(first.steps[0].purpose,"定位工作目录");
+    assert.equal(first.steps[0].task,"定位异常");
+    assert.equal(first.steps[0].command,"pwd");
+    assert.match(first.steps[0].agent,/分析/);
+    assert.equal((await b("terminal","report",id,"blocked","依赖尚未就绪")).report,"blocked");
+    const report = await view();
+    assert.equal(report.agents.length,2);
+    assert.equal(report.agents[0].last.command,"pwd");
+    assert.equal(report.agents[1].last.status,"blocked");
+    assert.equal(report.steps[0].task,"验证结果");
+    assert.equal((await other("terminal","status")).sessions.length,0);
+    assert.equal((await other("terminal","status","--all")).sessions.find(s=>s.id===id).steps,undefined);
+    await assert.rejects(other("terminal","report",id,"done","wrong"),/其他/);
+    await assert.rejects(a("terminal","report",id,"invalid","wrong"),/running/);
+    await a("terminal","connect",host,"--shared","steps","--task","检查配置");
+    const next = await view();
+    assert.equal(next.id,id);
+    assert.equal(next.agents[0].task,"检查配置");
+    assert.equal(next.agents[1].task,"验证结果");
+    await a("terminal","send",id,"echo NON_PREVIEW_INPUT");
+    assert.doesNotMatch(JSON.stringify(await view()),/NON_PREVIEW_INPUT/);
+    await b("terminal","exec",id,"echo --token TEST_PREVIEW_ONLY");
+    assert.doesNotMatch(JSON.stringify(await view()),/TEST_PREVIEW_ONLY/);
+    const events = (await (await fetch(origin + "/api/ops/" + id)).json()).events;
+    for (const expected of ["定位工作目录","依赖尚未就绪","检查配置"])
+      assert.ok(events.some(e => e.message.includes(expected)));
+  } finally {
+    await a("terminal","disconnect",id);
+  }
+});
+
+test("one-shot commands keep the agent name and purpose without a raw Codex thread id", async () => {
+  const op = await cli("private-thread-id","部署检查","核对部署路径")("exec",host,"pwd","--purpose","确认工作目录");
+  assert.match(op.agentName,/部署检查/);
+  assert.equal(op.purpose,"确认工作目录");
+  assert.equal(op.task,"核对部署路径");
+  assert.doesNotMatch(JSON.stringify(op), /private-thread-id/);
+});
+
+test("custom download paths compose with --wait, --purpose and automatic renaming", async () => {
+  const saved = path.join(dir, "结果 1.csv");
+  await fs.writeFile(saved, "original");
+  for (const options of [["--dir",dir], ["--output",saved]]) {
+    const result = await runCli(["download",host,"/mnt/结果 1.csv","--wait",...options,"--purpose","核对报告"]);
+    assert.equal(result.code, 0, result.error);
+    const op = JSON.parse(result.output);
+    assert.equal(op.purpose, "核对报告");
+    assert.equal(op.downloadPath, op.local);
+    assert.notEqual(op.local, saved);
+    assert.equal(op.downloadBytes, Buffer.byteLength(host+":/mnt/结果 1.csv"));
+  }
+  assert.equal(await fs.readFile(saved, "utf8"), "original");
+});
+
+test("manual CLI run preserves its own cwd and environment", {skip:process.platform !== "darwin"}, async t => {
+  const first = await runCli(["--human", "run", "tree-host", "export REUSE_CLI=kept"]);
+  assert.equal(first.code, 0, first.error);
+  const id = first.error.match(/持久化会话 ([a-f0-9-]+)/)[1];
+  t.after(() => runCli(["--human", "terminal", "disconnect", id]));
+  const next = await runCli(["--human", "run", "tree-host", "echo $REUSE_CLI"]);
+  assert.equal(next.code, 0, next.error);
+  assert.match(next.output, /kept/);
 });

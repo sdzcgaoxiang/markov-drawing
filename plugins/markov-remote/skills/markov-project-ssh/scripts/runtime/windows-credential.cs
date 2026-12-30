@@ -73,6 +73,7 @@ internal static class CredentialHelper {
                 } finally { Array.Clear(plain, 0, plain.Length); }
                 return 0;
             }
+            if (!ask && args[0] == "delete") { File.Delete(path); return 0; }
             if (!ask && args[0] != "exists") return 2;
             if (!File.Exists(path)) return 3;
             if (ask) {

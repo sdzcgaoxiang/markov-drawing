@@ -274,7 +274,7 @@ function summarizeSshError(stderr, timedOut) {
 
 export async function bootstrapPublicKey({
   root,
-  nativeHelper = "",
+  nativeHelper = "", routeOpts = [], routeEnv = process.env,
   host,
   username,
   port = "",
@@ -296,6 +296,7 @@ export async function bootstrapPublicKey({
     askpassServer = await startOneShotAskpassServer(secret);
 
     const passwordArgs = [
+      ...routeOpts,
       "-o", "BatchMode=no",
       "-o", "PreferredAuthentications=password,keyboard-interactive",
       "-o", "PubkeyAuthentication=no",
@@ -309,7 +310,7 @@ export async function bootstrapPublicKey({
 
     const install = await spawnAsync("ssh", passwordArgs, {
       env: {
-        ...process.env,
+        ...routeEnv,
         SSH_ASKPASS_REQUIRE: "force",
         SSH_ASKPASS: askpassProgram,
         MARKOV_SSH_ASKPASS_PORT: String(askpassServer.port),
@@ -329,6 +330,7 @@ export async function bootstrapPublicKey({
     }
 
     const verifyArgs = [
+      ...routeOpts,
       "-o", "BatchMode=yes",
       "-o", "PreferredAuthentications=publickey",
       "-o", "IdentitiesOnly=yes",
@@ -341,7 +343,7 @@ export async function bootstrapPublicKey({
     verifyArgs.push(host, "printf markov-key-ok");
 
     const verify = await spawnAsync("ssh", verifyArgs, {
-      env: process.env,
+      env: routeEnv,
       timeoutMs: 15000,
     });
     if (verify.timedOut || verify.code !== 0 || !verify.stdout.includes("markov-key-ok")) {

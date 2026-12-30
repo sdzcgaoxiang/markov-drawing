@@ -10,15 +10,35 @@ fi
 case "${MSYSTEM:-$(uname -s)}" in
   MINGW*|MSYS*|UCRT*|CLANG*)
     runtime=$(cygpath -m "$runtime")
+    human=
+    if [ "${1:-}" = --human ]; then
+      human=1
+      shift
+    fi
     if [ "${1:-}" = upload ] && [ "$#" -ge 4 ]; then
       host=$2
       local_file=$(cygpath -am -- "$3")
       shift 3
       set -- upload "$host" "$local_file" "$@"
     fi
+    if [ "${1:-}" = download ]; then
+      # Rotate the original arguments once, converting only local destinations.
+      local_next=
+      for arg do
+        shift
+        if [ -n "$local_next" ]; then
+          if [ -n "$arg" ]; then arg=$(cygpath -am -- "$arg"); fi
+          local_next=
+        elif [ "$arg" = --dir ] || [ "$arg" = --output ]; then
+          local_next=1
+        fi
+        set -- "$@" "$arg"
+      done
+    fi
     case "${1:-}" in
       run|exec|upload|download|terminal) export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*' ;;
     esac
+    if [ -n "$human" ]; then set -- --human "$@"; fi
     ;;
 esac
 exec node "$runtime/manage.mjs" "$@"

@@ -123,6 +123,7 @@ export function createRiskAudit(db, event) {
       if (!settings.enabled || !compiled.length) return;
       const hits = matchedRules(command, compiled);
       if (hits.length) event(id, actor, "高危指令 [" + hits.join("、") + "] " + command);
+      return hits.length > 0;
     },
   };
 }
