@@ -1,13 +1,30 @@
-import { spawn } from "node:child_process";
-import fs from "node:fs";
 import os from "node:os";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { remotePath, inProgress, summary } from "./operation.mjs";
-const base = "http://127.0.0.1:" + (process.env.MARKOV_SSH_PORT || 47832);
+import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { expandHome } from "./download.mjs";
+import { fileURLToPath } from "node:url";
+const port = process.env.MARKOV_SSH_PORT ?? "47832";
+if (!/^[1-9]\d{0,4}$/.test(port) || Number(port) > 65535) {
+  console.error("MARKOV_SSH_PORT 必须是 1 到 65535 的端口号");
+  process.exit(1);
+}
+const base = "http://127.0.0.1:" + port;
 // Manual CLI invocations can opt in explicitly without changing other agents' environments.
 const actor = process.argv[2] === "--human" ? "human" : "agent";
 const [verb = "open", ...args] = process.argv.slice(actor === "human" ? 3 : 2);
+
+const thread = process.env.CODEX_THREAD_ID || process.env.CODEX_SESSION_ID || "";
+const alias = process.env.MARKOV_SSH_AGENT?.trim() || "";
+// Keep the raw conversation identifier out of the panel and audit logs.
+const owner = thread || alias
+  ? createHash("sha256").update(JSON.stringify([thread, alias])).digest("hex").slice(0, 32)
+  : "";
+const task = process.env.MARKOV_SSH_TASK?.trim() || "";
+const purpose = process.env.MARKOV_SSH_PURPOSE?.trim() || "";
+const scope = "owner=" + encodeURIComponent(owner);
 async function api(route, body, signal) {
   const r = await fetch(
     base + "/api/" + route,
@@ -15,7 +32,7 @@ async function api(route, body, signal) {
       ? {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ...body, actor }),
+          body: JSON.stringify({ ...body, actor, owner, manual: actor === "human" }),
         }
       : { signal },
   );
@@ -25,7 +42,7 @@ async function api(route, body, signal) {
 }
 async function ensure() {
   try {
-    await api("ops");
+    await api("terminal");
     return;
   } catch (e) {
     if (e.cause?.code !== "ECONNREFUSED") throw e;
@@ -33,19 +50,19 @@ async function ensure() {
   const data =
     process.env.MARKOV_SSH_DATA ||
     path.join(os.homedir(), ".markov-project-ssh");
-  fs.mkdirSync(data, { recursive: true, mode: 0o700 });
+  fs.mkdirSync(data, { recursive: true, mode:0o700 });
   const fd = fs.openSync(data + "/service.log", "a");
   const proc = spawn(
     process.execPath,
     [fileURLToPath(new URL("server.mjs", import.meta.url))],
-    { stdio: ["ignore", fd, fd], detached: true, windowsHide: true },
+    { stdio: ["ignore", fd, fd], detached: true, windowsHide:true },
   );
   proc.unref();
   fs.closeSync(fd);
   for (let i = 0; i < 40; i++) {
     await new Promise((r) => setTimeout(r, 100));
     try {
-      await api("ops");
+      await api("terminal");
       return;
     } catch {}
   }
@@ -119,6 +136,10 @@ async function hostCommand([action, targetHost, ...rest]) {
   if (action === "add" && targetHost) {
     return api("hosts", { action: "add", host: targetHost });
   }
+  if (action === "remove" || action === "delete") {
+    if (!targetHost || rest.length) throw Error("用法: host " + action + " HOST");
+    return api("hosts", { action: "remove", host: targetHost });
+  }
   if (action === "target" && targetHost) {
     return api("target?host=" + encodeURIComponent(targetHost));
   }
@@ -148,42 +169,94 @@ async function hostCommand([action, targetHost, ...rest]) {
     return api("login", { host: targetHost, username, port, password });
   }
   throw Error(
-    "用法: host list | add HOST | target HOST | bootstrap-key HOST --user USER [--port PORT] [--identity FILE] | key-config HOST [--user USER] [--port PORT] [--identity FILE] | login HOST --user USER [--port PORT]",
+    "用法: host list | add HOST | remove HOST | delete HOST | target HOST | bootstrap-key HOST --user USER [--port PORT] [--identity FILE] | key-config HOST [--user USER] [--port PORT] [--identity FILE] | login HOST --user USER [--port PORT]",
   );
 }
 
-function parsePurpose(rest) {
-  if (!rest.length) return undefined;
-  if (rest.length === 2 && rest[0] === "--purpose") return rest[1];
-  if (rest.length === 1 && rest[0].startsWith("--purpose=")) return rest[0].slice(10);
-  throw Error('请在命令或路径后使用 --purpose "简要说明操作目的"');
+// A command receipt describes its target only. The browser still receives the
+// full state, and "status --all" retains the previous inventory for maintenance.
+function target(s) {
+  const { id, host, status, mine, controlled, route, routeId, nickname, shared, cwd, ready, prompt } = s;
+  return { id, host, task: s.myTask ?? s.task, nickname, status, mine, controlled, route, routeId, shared, cwd, ready, prompt };
+}
+function receipt(action, state) {
+  if (process.env.MARKOV_SSH_VERBOSE === "1" || !state?.session) return state;
+  const session = target(state.session);
+  const result = { session, mode: state.mode };
+  if (action === "exec" || action === "send") {
+    result.submitted = true;
+    const step = state.session.steps?.[0];
+    if (action === "exec" && step?.kind === "exec" && step.purpose) result.purpose = step.purpose;
+    result.next = "manage terminal read " + session.id;
+  }
+  if (action === "report") result.report = state.session.steps?.[0]?.status;
+  return result;
 }
 
-async function terminal(argv) {
-  const [action, first, second, ...rest] = argv;
-  if (action === "status") return api("terminal");
+async function terminal([action, first, second, name, ...extra]) {
+  if (action === "status") {
+    if ((first !== undefined && first !== "--all") || second !== undefined) throw Error("用法: terminal status [--all]");
+    const state = await api("terminal?" + scope);
+    if (first === "--all" || process.env.MARKOV_SSH_VERBOSE === "1") return state;
+    if (!Array.isArray(state.sessions)) throw Error("旧版管理台不支持按身份筛选，使用 terminal status --all 查看");
+
+    const sessions = state.sessions.filter(s => s.mine && s.status !== "ended").map(target);
+    return { session: sessions.length === 1 ? sessions[0] : null, sessions,
+      ...(!owner && {hint:"未设置 Agent 身份，查看所有会话用 terminal status --all"}) };
+  }
   if (action === "mode" && first) return api("terminal/mode", { mode: first });
-  if (action === "connect" && first) return api("terminal/connect", { host: first, purpose: parsePurpose(argv.slice(2)) });
+  if (action === "connect" && first) {
+    const flags = [second, name, ...extra].filter(v => v !== undefined).flatMap(v =>
+      v.startsWith("--purpose=") ? ["--purpose", v.slice(10)] : [v]);
+    const opts = {};
+    while (flags.length) {
+      const [key, value] = flags.splice(0, 2);
+      if (!["--shared","--route","--task","--purpose"].includes(key) || !value?.trim() || opts[key])
+        throw Error("用法: terminal connect HOST [--shared NAME] [--route ID] [--task NAME]");
+      opts[key] = value.trim();
+    }
+    if (opts["--route"]) await api("routes");
+    const state = await api("terminal?" + scope);
+    if (!Array.isArray(state.sessions)) throw Error("管理台仍为单会话旧版，请检查现有操作并重启管理台");
+    return api("terminal/connect", { host: first, alias, shared: opts["--shared"], route: opts["--route"],
+      purpose: opts["--purpose"] || purpose, task: opts["--task"] || task });
+  }
   if (action === "read" && first) {
-    const { output } = await api("terminal/output?session=" + encodeURIComponent(first));
+    const { output } = await api("terminal/output?session=" + encodeURIComponent(first) + "&" + scope);
     process.stdout.write(Buffer.from(output, "base64"));
     return;
   }
   if (["send", "exec"].includes(action) && first && second !== undefined) {
-    if (action === "send" && rest.length) throw Error("交互输入不接受额外参数");
-    return api("terminal/" + action, { session: first, line: second, purpose: parsePurpose(rest) });
+    if (name?.startsWith("--purpose=")) { extra.unshift(name.slice(10)); name = "--purpose"; }
+    if (extra.length > 1 || (name !== undefined && (action !== "exec" || name !== "--purpose" || !extra[0]?.trim())))
+      throw Error('用法: terminal exec ID "COMMAND" [--purpose "本步目的"]');
+    return api("terminal/" + action, { session: first, line: second, task,
+      purpose: action === "exec" ? extra[0] || purpose : "" });
+  }
+  if (action === "report" && first && second && name && !extra.length) {
+    return api("terminal/report", { session: first, status: second, note: name, task });
   }
   if (["interrupt", "disconnect"].includes(action) && first) {
     return api("terminal/" + action, { session: first });
   }
-  throw Error('用法: terminal status | mode single/persistent | connect HOST [--purpose "目的"] | read ID | exec ID "COMMAND" [--purpose "目的"] | send ID "INPUT" | interrupt ID | disconnect ID');
+  throw Error('用法: terminal status [--all] | mode single/persistent | connect HOST [--shared NAME] | read ID | exec ID "COMMAND" | send ID "INPUT" | report ID running|waiting|blocked|done "NOTE" | interrupt ID | disconnect ID');
 }
 
-function operationOptions(rest) {
-  let purpose, wait = false, timeout = 300;
+function operationOptions(rest, download = false) {
+  let target;
+  let purpose = process.env.MARKOV_SSH_PURPOSE || "", wait = false, timeout = 300;
   for (let i = 0; i < rest.length; i++) {
     const arg = rest[i];
-    if (arg === "--wait") wait = true;
+    if (download && ["--dir", "--output"].includes(arg)) {
+      const value = expandHome(rest[++i] || "");
+      if (target || !value.trim() || value.startsWith("--"))
+        throw Error("用法: download HOST REMOTE [--dir DIRECTORY | --output FILE]");
+      if (arg === "--output" && (/[\\/]$/.test(value) || [".",".."].includes(path.basename(value)) ||
+          fs.statSync(value, {throwIfNoEntry:false})?.isDirectory()))
+        throw Error("--output 需要指定文件名，保存到目录请用 --dir");
+      target = arg === "--dir" ? {directory:path.resolve(value)}
+        : {directory:path.resolve(path.dirname(value)), name:path.basename(value)};
+    } else if (arg === "--wait") wait = true;
     else if (arg === "--timeout") {
       timeout = Number(rest[++i]);
       if (!Number.isInteger(timeout) || timeout < 1 || timeout > 86400)
@@ -194,7 +267,7 @@ function operationOptions(rest) {
     } else if (arg.startsWith("--purpose=")) purpose = arg.slice(10);
     else throw Error('可用选项为 --wait、--timeout 秒数、--purpose "操作目的"');
   }
-  return { purpose, wait, timeout };
+  return { purpose, wait, timeout, target };
 }
 
 function report(op, detail = {}, { waiting = false, timedOut = false, stream = false } = {}) {
@@ -273,19 +346,20 @@ async function runPersistent([host, line, ...rest]) {
   if (process.env.MARKOV_SSH_REVIEW === "1")
     throw Error("已开启审批，未发送命令。请使用 manage exec HOST COMMAND --wait 提交审批。");
 
-  let { session } = await api("terminal");
-  if (!session || session.status === "ended") {
-    ({ session } = await api("terminal/connect", { host }));
-  }
-  if (session.host !== host || session.status !== "connected")
-    throw Error("持久化终端已连接其他主机或正在断开，已保留原会话，未发送命令");
-  const id = session.id;
+  const state = await api("terminal?" + scope);
+  if (!Array.isArray(state.sessions)) throw Error("请先升级管理台并重启，未发送命令");
+  const own = state.sessions.filter(s => s.mine && s.actor === actor && !s.shared && s.status !== "ended");
+  if (own.length && own.every(s => s.host !== host))
+    throw Error("当前身份已连接其他主机，未发送命令。请先用 terminal connect 指定目标主机");
+  const {session: initial} = await api("terminal/connect", {host, alias, task, reuse:true});
+  const id = initial.id;
+  let session = initial;
   const deadline = performance.now() + timeout * 1000;
   const readyDeadline = Math.min(deadline, performance.now() + 12000);
   if (session.ready === undefined) throw Error("服务版本不支持 run，未发送命令。请使用 terminal exec 和 terminal read。");
   while (!session.ready && !session.prompt && performance.now() < readyDeadline) {
     await new Promise(resolve => setTimeout(resolve, 100));
-    ({ session } = await api("terminal"));
+    session = (await api("terminal?" + scope)).sessions.find(s => s.id === id);
     if (session?.id !== id || session.status !== "connected")
       throw Error("SSH 会话已变化或结束，未发送命令。请查看 manage show " + id);
   }
@@ -299,7 +373,7 @@ async function runPersistent([host, line, ...rest]) {
 
   console.error("持久化会话 " + id + " · " + host);
   const ticket = await api("terminal/run", { host, session: id, line, purpose });
-  const route = "terminal/run?session=" + id + "&id=" + ticket.id;
+  const route = "terminal/run?session=" + id + "&id=" + ticket.id + "&" + scope;
   for (;;) {
     let result;
     try {
@@ -332,11 +406,27 @@ async function runPersistent([host, line, ...rest]) {
 }
 
 async function run() {
+  if (verb === "--help" || verb === "help" || (verb === "terminal" && args[0] === "--help")) {
+    console.log(`manage terminal connect HOST --task '任务名'
+manage terminal exec ID '命令' --purpose '本步目的'
+manage terminal read ID
+manage terminal status [--all]
+manage run HOST "命令" [--purpose "本步目的"]
+manage download HOST REMOTE [--dir DIRECTORY | --output FILE] [--wait]
+
+每个 Agent 沿用自己的 MARKOV_SSH_AGENT。ID 使用 connect 返回的 session.id。
+exec 表示已提交，读取输出后再判断结果。status 默认只列本人活动终端，--all 查看所有会话。`);
+    return;
+  }
   await ensure();
   if (verb === "open") {
-    const windows = process.platform === "win32";
-    const opener = windows ? "rundll32.exe" : "/usr/bin/open";
-    spawn(opener, windows ? ["url.dll,FileProtocolHandler", base] : [base], { stdio: "ignore", windowsHide: true }).unref();
+    if (process.platform === "win32") {
+      spawn("rundll32.exe", ["url.dll,FileProtocolHandler", base], { stdio: "ignore", windowsHide: true }).unref();
+    } else if (process.platform === "darwin") {
+      spawn("/usr/bin/open", [base], { stdio: "ignore" }).unref();
+    } else {
+      spawn("xdg-open", [base], { stdio: "ignore" }).unref();
+    }
     return;
   }
   if (verb === "start") {
@@ -344,8 +434,24 @@ async function run() {
     return;
   }
   if (verb === "run") return runPersistent(args);
+  if (verb === "route") {
+    const [action, host, route] = args;
+    if (action === "list") return api("routes" + (host ? "?host=" + encodeURIComponent(host) : ""));
+    if (action === "set" && host && route) return api("routes", { action, host, route });
+    if (action === "default" && host) return api("routes", { action: "set", route: host });
+    if (action === "test" && host) {
+      const result = await api("routes", { action, host, route });
+      if (!result.ok) process.exitCode = 1;
+      return result;
+    }
+    throw Error("用法: route list [HOST] | set HOST ID | default ID | test HOST [ID]");
+  }
   if (verb === "host") return hostCommand(args);
-  if (verb === "terminal") return terminal(args);
+  if (verb === "terminal") {
+    const result = await terminal(args);
+    if (["status", "read", "mode"].includes(args[0])) return result;
+    return receipt(args[0], result);
+  }
   if (verb === "list") return api("ops");
   if (verb === "cancel") return api("ops/" + args[0] + "/cancel", {});
   if (verb === "show" || verb === "wait") {
@@ -361,13 +467,14 @@ async function run() {
     (verb === "upload" && !b)
   )
     throw Error(
-      '用法: [--human] run HOST "COMMAND" [--purpose "目的"] | open | start | host ACTION | list | show ID | wait ID [--timeout 秒数] | cancel ID | terminal ACTION | exec HOST "COMMAND" | upload HOST LOCAL REMOTE | download HOST REMOTE（可追加 --purpose "目的" --wait --timeout 秒数）',
+      '用法: [--human] run HOST "COMMAND" [--purpose "目的"] | open | start | host ACTION | list | show ID | wait ID [--timeout 秒数] | cancel ID | terminal ACTION | exec HOST "COMMAND" | upload HOST LOCAL REMOTE | download HOST REMOTE [--dir DIRECTORY | --output FILE]（可追加 --purpose "目的" --wait --timeout 秒数）',
     );
-  const options = operationOptions(args.slice(verb === "upload" ? 3 : 2));
+  const options = operationOptions(args.slice(verb === "upload" ? 3 : 2), verb === "download");
   if (verb === "exec" && process.env.MARKOV_SSH_REVIEW !== "1") {
     console.error('本次为独立 Shell，不继承共享会话。后续常规命令请用 manage run HOST "命令"。');
   }
-  const op = await api("ops", {
+  const op = await api(options.target ? "downloads" : "ops", {
+    ...options.target, alias,
     host,
     kind: verb,
     purpose: options.purpose,

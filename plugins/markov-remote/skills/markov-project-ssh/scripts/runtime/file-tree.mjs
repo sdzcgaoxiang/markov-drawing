@@ -1,4 +1,4 @@
-export function createFileTree(root, api) {
+export function createFileTree(root, api, download, cd) {
   const tree = root.querySelector('[data-tree]');
   const cwd = root.querySelector('[data-cwd]');
   const status = root.querySelector('[data-status]');
@@ -11,6 +11,7 @@ export function createFileTree(root, api) {
     selection = {path, kind};
     actions.hidden = !session?.cwd;
     actions.querySelector('[data-cd]').hidden = kind !== 'dir';
+    actions.querySelector('[data-download]').hidden = kind !== 'file';
     const selected = root.querySelector('[data-selected]');
     selected.textContent = path === session?.cwd ? '当前目录' : path;
     selected.title = path;
@@ -78,7 +79,9 @@ export function createFileTree(root, api) {
     if (!selected) return;
     try {
       if (event.target.hasAttribute('data-cd')) {
-        await api('terminal/cd', {session:session.id,path:selected.path});
+        cd(session.id, selected.path);
+      } else if (event.target.hasAttribute('data-download')) {
+        download(selected.path);
       } else if (event.target.hasAttribute('data-copy')) {
         await navigator.clipboard.writeText(event.target.dataset.copy === 'name'
           ? selected.path.split('/').pop() || '/' : selected.path);

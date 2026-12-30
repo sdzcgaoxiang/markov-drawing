@@ -14,7 +14,8 @@ int main(int argc, char **argv) {
     if (!account || !*account) return 2;
     if (ask && !strcasestr(argv[1], "password:")) return 2;
     const int store = !ask && !strcmp(argv[1], "store");
-    if (!ask && !store && strcmp(argv[1], "exists")) return 2;
+    const int removeItem = !ask && !strcmp(argv[1], "delete");
+    if (!ask && !store && !removeItem && strcmp(argv[1], "exists")) return 2;
 
     struct passwd *user = getpwuid(getuid());
     char path[PATH_MAX];
@@ -36,6 +37,8 @@ int main(int argc, char **argv) {
         else status = SecKeychainAddGenericPassword(keychain,sizeof(service)-1,service,
             (UInt32)strlen(account),account,(UInt32)n,secret,NULL);
         memset_s(secret,sizeof(secret),0,sizeof(secret));
+    } else if (removeItem && status == errSecSuccess) {
+        status = SecKeychainItemDelete(item);
     } else if (ask && status == errSecSuccess) {
         if (fwrite(data,1,length,stdout) != length || putchar('\n') == EOF) status = errSecIO;
         SecKeychainItemFreeContent(NULL,data);

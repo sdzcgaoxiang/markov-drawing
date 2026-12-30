@@ -1,11 +1,11 @@
 const terminalTheme = {
-  background: "#101a29", foreground: "#dbe6f3",
-  cursor: "#f0f7f4", cursorAccent: "#101a29", selectionBackground: "#335375",
-  black: "#203431", red: "#f07178", green: "#8bd49c", yellow: "#eacb79",
-  blue: "#82aaff", magenta: "#c792ea", cyan: "#80d4e3", white: "#d2dedb",
+  background: "#0a0e17", foreground: "#d7deef",
+  cursor: "#f0f7f4", cursorAccent: "#0a0e17", selectionBackground: "#35456d",
+  black: "#203431", red: "#f07178", green: "#58d9b0", yellow: "#eacb79",
+  blue: "#82aaff", magenta: "#c792ea", cyan: "#80d4e3", white: "#d7deef",
   brightBlack: "#7b928d", brightRed: "#ff9298", brightGreen: "#a4e5b2",
   brightYellow: "#ffe0a3", brightBlue: "#aac5ff", brightMagenta: "#e0b7f8",
-  brightCyan: "#a7edf5", brightWhite: "#f0f7f4",
+  brightCyan: "#97c9ff", brightWhite: "#f0f7f4",
 };
 
 const shellPrompt = /^(?:\[[\w.-]+@[\w.-]+[^\]\r\n]*\]\s*[#$%]|[\w.-]+@[\w.-]+[^#$%\r\n]*[#$%]|[#$%])(?:[ \t]+|$)/;
@@ -79,8 +79,7 @@ function openDisplay(screen, cursorBlink = false) {
     cursorBlink,
     allowProposedApi: true,
     disableStdin: true,
-    fontSize: 14,
-    lineHeight: 1.25,
+    fontSize: window.innerWidth < 650 ? 12 : 14, lineHeight: 1.25,
     fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
     theme: terminalTheme,
   });
@@ -234,70 +233,97 @@ export function bindTerminalResize(screen, handle, storage) {
 export function createTerminalView(panel) {
   const screen = panel.querySelector("#persistentScreen");
   const status = panel.querySelector("#terminalStatus");
-  bindTerminalResize(screen, panel.querySelector("#terminalResizeHandle"));
-  const { term, resize } = openDisplay(screen, true);
+  const control = panel.querySelector("#terminalControl");
+  const hint = panel.querySelector("#controlHint");
   const encoder = new TextEncoder();
-  let sessionId = null;
-  let socket;
-  let receivedExit = false;
+  bindTerminalResize(screen, panel.querySelector("#terminalResizeHandle"));
+  let session, socket, display, writable = false, pending = false, exit;
 
-  function send(frame) {
-    if (socket?.readyState === WebSocket.OPEN) socket.send(frame);
+  function updateControls() {
+    const connected = socket?.readyState === WebSocket.OPEN;
+    const live = session?.status === "connected" && !exit;
+    const busy = session?.controlled && !writable;
+    control.hidden = !live;
+    control.disabled = !connected || pending || busy;
+    const action = writable ? "归还控制权" : busy ? "其他页面控制中" : "接管输入";
+    if (control.textContent !== action) control.textContent = action;
+    status.classList.toggle("writing", writable);
+    const message = exit || (!live ? "正在断开" : !connected ? "正在接入" : writable ? "可输入" : "只读旁观");
+    if (status.textContent !== message) status.textContent = message;
+    hint.textContent = !live ? "转录保留在操作时间线" : writable
+      ? (session.actor === "agent" ? "Agent 无法写入，已启动的命令仍会运行" : "你正在控制这个独立终端")
+      : busy ? "其他页面正在输入" : "接管后可输入，切换会话时自动释放";
+    if (display) {
+      const options = display.term.options;
+      if (options.disableStdin !== (!writable || !live)) options.disableStdin = !writable || !live;
+      if (options.cursorBlink !== writable) options.cursorBlink = writable;
+    }
+  }
+  function send(data) {
+    if (socket?.readyState === WebSocket.OPEN) socket.send(data);
   }
   function sendSize() {
-    send(JSON.stringify({ type: "resize", cols: term.cols, rows: term.rows }));
+    if (!writable || !display) return;
+    send(JSON.stringify({ type: "resize", cols: display.term.cols, rows: display.term.rows }));
   }
-  term.onData((data) => send(encoder.encode(data)));
-  term.onBinary((data) => send(Uint8Array.from(data, (char) => char.charCodeAt(0))));
-  term.onResize(sendSize);
+  function requestControl() {
+    pending = true;
+    send(JSON.stringify({ type: writable ? "release" : "claim" }));
+    updateControls();
+  }
+  control.onclick = () => {
+    if (!writable && session?.actor === "agent" &&
+        !confirm("接管后，Agent 将暂停输入，直到你归还控制权。确认接管？")) return;
+    requestControl();
+  };
 
-  let writer;
-  let purposes;
-  function show(session, showPurposes) {
-    resize();
-    if (!session) {
-      if (sessionId) {
-        socket?.close();
-        socket = undefined;
-        sessionId = null;
-        receivedExit = false;
-        writer?.dispose();
-        term.reset();
-      }
-      term.options.disableStdin = true;
-      status.textContent = "未连接";
-      return;
-    }
-    if (purposes === showPurposes && session.id === sessionId &&
-        (receivedExit || socket?.readyState !== WebSocket.CLOSED)) {
-      return;
-    }
-
+  function detach() {
     socket?.close();
-    purposes = showPurposes;
-    sessionId = session.id;
-    receivedExit = false;
-    writer?.dispose();
-    term.reset();
-    writer = createWriter(term);
-    term.options.disableStdin = true;
-    status.textContent = "正在接入 " + session.host;
+    socket = undefined;
+    display?.writer.dispose();
+    display?.dispose();
+    display = undefined;
+    session = undefined;
+    writable = pending = false;
+    exit = "";
+  }
+
+  function show(next, takeControl = false) {
+    if (!next) {
+      if (session) detach();
+      return;
+    }
+    if (session?.id === next.id && (exit || socket.readyState !== WebSocket.CLOSED)) {
+      session = next;
+      updateControls();
+      return;
+    }
+    detach();
+    session = next;
+    // A fresh display also discards queued xterm writes from the previous PTY.
+    display = openDisplay(screen);
+    const { term } = display;
+    const writer = display.writer = createWriter(term);
     const url = new URL("/terminal/socket", location.href);
     url.protocol = "ws:";
     url.searchParams.set("session", session.id);
     url.searchParams.set("sources", "1");
-    if (purposes) url.searchParams.set("purposes", "1");
+    url.searchParams.set("purposes", "1");
     const client = new WebSocket(url);
     client.binaryType = "arraybuffer";
     socket = client;
-
+    updateControls();
+    term.onData(data => {
+      if (client === socket && writable) send(encoder.encode(data));
+    });
+    term.onBinary(data => {
+      if (client === socket && writable) send(Uint8Array.from(data, c => c.charCodeAt(0)));
+    });
+    term.onResize(sendSize);
     client.addEventListener("open", () => {
       if (client !== socket) return;
-      status.textContent = session.host + " · SSH 会话";
-      term.options.disableStdin = session.status !== "connected";
-      resize();
-      sendSize();
-      if (!panel.hidden && session.status === "connected") term.focus();
+      updateControls();
+      if (takeControl && session.status === "connected") requestControl();
     });
     client.addEventListener("message", ({ data }) => {
       if (client !== socket) return;
@@ -306,20 +332,34 @@ export function createTerminalView(panel) {
         return;
       }
       const message = JSON.parse(data);
-      if (message.type === "purpose" || message.type === "input") writer.write(message);
-      if (message.type === "exit") {
-        status.textContent = message.auditFailed
-          ? "会话审计写入失败 · SSH 已停止"
-          : "SSH 会话已结束 · 退出码 " + message.code;
-        receivedExit = true;
+      if (message.type === "purpose" || message.type === "input")
+        writer.write({...message, purpose:document.getElementById("showPurposes").checked ? message.purpose : ""});
+      if (message.type === "notice") document.querySelector("#termFiles [data-status]").textContent = message.message;
+      if (message.type === "control") {
+        pending = false;
+        writable = message.writable;
+        updateControls();
+        if (writable) {
+          sendSize();
+          term.focus();
+        }
+      } else if (message.type === "exit") {
+        writable = false;
+        exit = message.auditFailed ? "审计写入失败 · 会话已结束" : "已结束 · 退出码 " + message.code;
+        updateControls();
       }
     });
     client.addEventListener("close", () => {
       if (client !== socket) return;
-      if (!receivedExit) status.textContent = "终端连接已断开";
-      term.options.disableStdin = true;
+      pending = writable = false;
+      updateControls();
+      if (!exit) status.textContent = "连接中断，正在重连";
     });
   }
-  window.addEventListener("pagehide", () => socket?.close());
-  return { show };
+  window.addEventListener("pagehide", detach);
+  return { show, cd(id, path) {
+    if (session?.id !== id || !writable || socket?.readyState !== WebSocket.OPEN)
+      throw Error("请先接管当前终端输入");
+    send(JSON.stringify({type:"cd", path}));
+  } };
 }

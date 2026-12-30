@@ -71,11 +71,20 @@ try {
     Check ([IO.File]::ReadAllText($download.downloadPath) -eq 'transfer-ok') 'Download path mismatch'
     $detail = Invoke-RestMethod "$base/api/ops/$($download.id)"
     Check ([IO.File]::ReadAllText($detail.downloadPath) -eq 'transfer-ok') 'SFTP round trip mismatch'
+    $out = Join-Path $root 'download folder'
+    New-Item $out -ItemType Directory | Out-Null
+    $custom = Manage download 127.0.0.1 /uploaded.txt --dir $out --wait | ConvertFrom-Json
+    Check ($custom.downloadPath -eq (Join-Path $out 'uploaded.txt')) 'Custom directory ignored'
+    $duplicate = Manage download 127.0.0.1 /uploaded.txt --output $custom.downloadPath --wait | ConvertFrom-Json
+    Check ($duplicate.downloadPath -eq (Join-Path $out 'uploaded (1).txt')) 'Existing file not protected'
+    Check ([IO.File]::ReadAllText($duplicate.downloadPath) -eq 'transfer-ok') 'Renamed download mismatch'
 
     $bash = Join-Path $env:ProgramFiles 'Git\bin\bash.exe'
     $gitDownload = & $bash -c 'sh plugins/markov-remote/skills/markov-project-ssh/scripts/manage download 127.0.0.1 /uploaded.txt --wait' | ConvertFrom-Json
     Check ($LASTEXITCODE -eq 0 -and $gitDownload.remote -eq '/uploaded.txt') 'Git Bash rewrote the remote path'
     Check ([IO.File]::ReadAllText($gitDownload.downloadPath) -eq 'transfer-ok') 'Git Bash download failed'
+    $gitCustom = & $bash -c 'sh plugins/markov-remote/skills/markov-project-ssh/scripts/manage download 127.0.0.1 /uploaded.txt --wait --output "$(cygpath -u "$RUNNER_TEMP")/git result.txt"' | ConvertFrom-Json
+    Check ($LASTEXITCODE -eq 0 -and $gitCustom.downloadPath -eq (Join-Path $env:RUNNER_TEMP 'git result.txt')) 'Git Bash destination conversion failed'
     $session = (Manage terminal connect 127.0.0.1 --purpose 'Start the test session' | ConvertFrom-Json).session.id
     function Transcript {
         $output = (Invoke-RestMethod "$base/api/terminal/output?session=$session").output

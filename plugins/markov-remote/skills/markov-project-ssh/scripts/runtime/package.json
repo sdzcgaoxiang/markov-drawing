@@ -7,9 +7,11 @@
     "postinstall": "node install-pty.mjs"
   },
   "dependencies": {
+    "@node-ntlm/core": "0.3.2",
     "@xterm/addon-fit": "0.11.0",
     "@xterm/xterm": "6.0.0",
     "node-pty": "1.1.0",
+    "socks": "2.8.11",
     "ws": "8.23.0"
   }
 }

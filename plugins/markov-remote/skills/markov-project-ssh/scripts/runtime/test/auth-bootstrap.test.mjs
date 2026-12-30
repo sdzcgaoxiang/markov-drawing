@@ -77,10 +77,11 @@ if [ "\${1:-}" = "-G" ]; then
     esac
     prev="$arg"
   done
-  printf "hostname 7.156.188.166\\nuser %s\\nport %s\\n" "$user" "$port"
+  printf "hostname 192.0.2.10\\nuser %s\\nport %s\\n" "$user" "$port"
   exit 0
 fi
 
+proxy_route=""
 auth_mode="default"
 identity=""
 prev=""
@@ -89,6 +90,7 @@ cmd=""
 for arg in "$@"; do
   if [ "$prev" = "-o" ]; then
     case "$arg" in
+      ProxyCommand=*) proxy_route="$arg" ;;
       PreferredAuthentications=password*) auth_mode="password" ;;
       PreferredAuthentications=publickey*) auth_mode="publickey" ;;
     esac
@@ -112,6 +114,10 @@ for arg in "$@"; do
       ;;
   esac
 done
+
+if [ "$host" = "proxy-bootstrap" ]; then
+  printf "%s %s\\n" "$auth_mode" "$proxy_route" >> "$REMOTE_HOME/route-test"
+fi
 
 if [ "$auth_mode" = "password" ]; then
   if [ -z "\${SSH_ASKPASS:-}" ]; then
@@ -150,6 +156,7 @@ HOME="$REMOTE_HOME" /bin/sh -c "$cmd"
     { mode: 0o700 },
   );
 
+  await fs.writeFile(path.join(dir,"scp"), "#!/bin/sh\nexit 0\n", {mode:0o700});
   const reservation = net.createServer().listen(0, "127.0.0.1");
   await once(reservation, "listening");
   const { port } = reservation.address();
@@ -236,7 +243,7 @@ async function findSecretInTree(rootDir, needle) {
 }
 
 test("first-time password bootstrap generates keypair, installs authorized_keys, switches to publickey, and leaves no password behind", async () => {
-  const host = "7.156.188.166";
+  const host = "192.0.2.10";
   assert.equal((await post("hosts", { action: "add", host })).status, 200);
 
   const bad = await post("bootstrap-key", {
@@ -421,4 +428,33 @@ test("manage CLI supports host bootstrap-key with password read from stdin", asy
 
   const page = await (await fetch(origin + "/")).text();
   assert.match(page, /首次密码自动配公钥（推荐）/);
+});
+
+test("bootstrap, verification, execution and both SCP directions share a proxy without storing its password", async () => {
+  const host = "proxy-bootstrap";
+  await post("hosts", { action:"add", host });
+  const password = "proxy-test-fixture-only";
+  const proxy = await post("routes", { action:"save", name:"Office", type:"https",
+    address:"proxy.invalid", port:8080, username:"demo", password });
+  assert.equal(proxy.status,200);
+  assert.equal((await post("routes", { action:"set", host, route:proxy.data.id })).status,200);
+  const result = await post("bootstrap-key", { host, username:"root", password:"correct-secret-123" });
+  assert.equal(result.status,200,JSON.stringify(result.data));
+  const calls = (await fs.readFile(path.join(remoteHome,"route-test"),"utf8")).trim().split("\n");
+  assert.equal(calls.length,2);
+  assert.match(calls[0],/^password ProxyCommand=.+proxy-bridge\.mjs/);
+  const option = calls[0].slice("password ".length);
+  assert.equal(calls[1],"publickey " + option);
+  const target = await get("target?host=" + host);
+  assert.equal(target.data.route.label,"Office");
+  assert.ok(target.data.command.includes(option));
+  assert.ok(!JSON.stringify([target,proxy]).includes(password));
+  for (const kind of ["exec","upload","download"]) {
+    const op = await post("ops", {host,kind,cmd:"printf ok",remote:"/tmp/mock",local:kind==="upload" ? "sample" : ""});
+    assert.equal(op.status,201);
+    await waitForOp(op.data.id);
+    const manifest = JSON.parse(await fs.readFile(path.join(dir,"audit","runs",op.data.id,"manifest.json")));
+    assert.ok(manifest.args.includes(option));
+  }
+  assert.equal(await findSecretInTree(path.join(dir,"audit"),password),null);
 });
